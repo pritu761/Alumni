@@ -1,78 +1,49 @@
-import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { prisma } from "@/lib/prisma";
+import { formatSafeUser, setAuthCookie, userSelfSelect } from "@/lib/auth";
+import { signSessionToken } from "@/lib/jwt";
+import { loginSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
   try {
-    const { email, password } = await request.json();
-
-    // Find user
-    let user;
-    try {
-      user = await prisma.user.findUnique({
-        where: { email },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          password: true,
-          role: true,
-          graduationYear: true,
-          department: true,
-          currentJobTitle: true,
-          currentCompany: true,
-        }
-      });
-    } catch (dbError) {
-      console.error('Database connection error:', dbError);
+    const body = await request.json().catch(() => null);
+    const parsed = loginSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Database connection failed. Please try again later.' },
-        { status: 503 }
+        { error: parsed.error.issues[0]?.message || "Invalid credentials" },
+        { status: 400 }
       );
     }
+
+    const email = parsed.data.email.toLowerCase();
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { ...userSelfSelect, password: true },
+    });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'Invalid credentials' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
     }
 
-    // Check password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-
+    const isPasswordValid = await bcrypt.compare(parsed.data.password, user.password);
     if (!isPasswordValid) {
-      return NextResponse.json(
-        { error: 'Invalid credentials' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
     }
 
-    // Generate JWT token
-    const token = jwt.sign(
-      { 
-        userId: user.id, 
-        email: user.email, 
-        name: user.name,
-        role: user.role 
-      },
-      process.env.JWT_SECRET || 'Hello World',
-      { expiresIn: '7d' }
-    );
-
-    // Remove password from response
-    const { password: _, ...userWithoutPassword } = user;
-
-    return NextResponse.json({
-      user: userWithoutPassword,
-      token
+    const token = await signSessionToken({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      accountType: user.accountType,
     });
+
+    const { password: _, ...safeFields } = user;
+    const response = NextResponse.json({ user: formatSafeUser(safeFields) });
+    return setAuthCookie(response, token, request);
   } catch (error) {
-    console.error('Login error:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    console.error("Login error:", error);
+    return NextResponse.json({ error: "Unable to sign in right now" }, { status: 500 });
   }
 }

@@ -2,203 +2,227 @@
 
 import { useState } from "react";
 import useSWR from "swr";
-import Link from "next/link";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { toast } from "sonner";
+import { CheckCircle2, ShieldCheck, Users, Calendar, Briefcase, HeartHandshake, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Calendar, BookOpen, DollarSign, TrendingUp, Mail, Phone } from "lucide-react";
-import { publicFetcher, authenticatedFetcher } from "@/lib/fetcher";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiFetcher } from "@/lib/fetcher";
+import { ACCOUNT_TYPE_LABELS, formatCurrency, formatRelativeTime } from "@/lib/format";
 
-export default function AdminDashboard() {
-  const { data: alumniData } = useSWR('/api/alumni?limit=100', publicFetcher);
-  const { data: eventsData } = useSWR('/api/events', publicFetcher);
-  const { data: mentorshipData } = useSWR('/api/mentorship', authenticatedFetcher);
-  const { data: donationsData } = useSWR('/api/donations', authenticatedFetcher);
+interface AdminUserRow {
+  id: number;
+  name: string;
+  email: string;
+  role: "ADMIN" | "USER";
+  accountType: string;
+  department: string | null;
+  graduationYear: number | null;
+  currentCompany: string | null;
+  isVerified: boolean;
+  isMentor: boolean;
+  createdAt: string;
+}
 
-  const stats = [
-    {
-      title: "Total Alumni",
-      value: alumniData?.total || 0,
-      icon: Users,
-      color: "text-blue-600"
-    },
-    {
-      title: "Active Events",
-      value: eventsData?.filter((e: any) => new Date(e.date) > new Date()).length || 0,
-      icon: Calendar,
-      color: "text-green-600"
-    },
-    {
-      title: "Mentorship Requests",
-      value: mentorshipData?.filter((m: any) => m.status === 'PENDING').length || 0,
-      icon: BookOpen,
-      color: "text-orange-600"
-    },
-    {
-      title: "Total Donations",
-      value: `$${donationsData?.reduce((sum: number, d: any) => sum + d.amount, 0).toLocaleString() || 0}`,
-      icon: DollarSign,
-      color: "text-purple-600"
+interface AdminDashboardData {
+  stats: {
+    totalUsers: number;
+    pendingVerifications: number;
+    totalEvents: number;
+    activeJobs: number;
+    mentorshipCount: number;
+    pendingMentorships: number;
+    campaignCount: number;
+    totalDonations: number;
+    completedDonations: number;
+  };
+  recentActivity: Array<{
+    id: string;
+    type: "user" | "event" | "donation";
+    description: string;
+    timestamp: string;
+  }>;
+  users: AdminUserRow[];
+}
+
+export function AdminDashboard() {
+  const { data, isLoading, mutate } = useSWR<AdminDashboardData>("/api/admin/dashboard", apiFetcher);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const toggleVerify = async (user: AdminUserRow) => {
+    setBusyId(user.id);
+    try {
+      const response = await fetch(`/api/admin/users/${user.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ isVerified: !user.isVerified }),
+      });
+      if (!response.ok) {
+        toast.error("Unable to update verification status");
+        return;
+      }
+      toast.success(user.isVerified ? `Unverified ${user.name}` : `Verified ${user.name}`);
+      await mutate();
+    } catch {
+      toast.error("Unable to reach server");
+    } finally {
+      setBusyId(null);
     }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-28 rounded-xl" />
+          ))}
+        </div>
+        <Skeleton className="h-96 rounded-xl" />
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
+        Failed to load administrator console data.
+      </div>
+    );
+  }
+
+  const statCards = [
+    {
+      label: "Members",
+      value: data.stats.totalUsers,
+      sub: `${data.stats.pendingVerifications} awaiting verification`,
+      icon: Users,
+    },
+    {
+      label: "Events",
+      value: data.stats.totalEvents,
+      sub: `${data.stats.mentorshipCount} mentorship threads`,
+      icon: Calendar,
+    },
+    {
+      label: "Active roles",
+      value: data.stats.activeJobs,
+      sub: `${data.stats.campaignCount} active campaigns`,
+      icon: Briefcase,
+    },
+    {
+      label: "Total giving",
+      value: formatCurrency(data.stats.totalDonations),
+      sub: `${data.stats.completedDonations} completed gifts`,
+      icon: HeartHandshake,
+    },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {stats.map((stat, index) => {
-          const IconComponent = stat.icon;
+    <div className="space-y-8">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {statCards.map((card) => {
+          const Icon = card.icon;
           return (
-            <Card key={index}>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">
-                  {stat.title}
-                </CardTitle>
-                <IconComponent className={`h-4 w-4 ${stat.color}`} />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{stat.value}</div>
+            <Card key={card.label} className="border-border bg-card">
+              <CardContent className="p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {card.label}
+                  </p>
+                  <Icon className="h-4 w-4 text-gold" />
+                </div>
+                <p className="mt-2 font-serif text-3xl font-medium tabular-nums text-foreground">
+                  {card.value}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{card.sub}</p>
               </CardContent>
             </Card>
           );
         })}
       </div>
 
-      {/* Management Tabs */}
-      <Tabs defaultValue="alumni" className="w-full">
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="alumni">Alumni</TabsTrigger>
-          <TabsTrigger value="events">Events</TabsTrigger>
-          <TabsTrigger value="mentorship">Mentorship</TabsTrigger>
-          <TabsTrigger value="donations">Donations</TabsTrigger>
-        </TabsList>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <Card className="lg:col-span-8">
+          <CardHeader>
+            <CardTitle className="font-serif text-xl font-medium">Member directory & verification</CardTitle>
+            <CardDescription>Verify alumni records to display the verified badge across the network.</CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full min-w-[600px] text-left text-sm">
+              <thead className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="pb-3 font-medium">Member</th>
+                  <th className="pb-3 font-medium">Type</th>
+                  <th className="pb-3 font-medium">Class</th>
+                  <th className="pb-3 font-medium">Status</th>
+                  <th className="pb-3 text-right font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {data.users.map((u) => (
+                  <tr key={u.id}>
+                    <td className="py-3 pr-3">
+                      <p className="font-medium text-foreground">{u.name}</p>
+                      <p className="text-xs text-muted-foreground">{u.email}</p>
+                    </td>
+                    <td className="py-3 pr-3 text-xs text-muted-foreground">
+                      {ACCOUNT_TYPE_LABELS[u.accountType] || u.accountType}
+                      {u.role === "ADMIN" && (
+                        <Badge variant="outline" className="ml-1.5 text-[10px]">
+                          Admin
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="py-3 pr-3 text-xs tabular-nums text-muted-foreground">
+                      {u.graduationYear ? `’${String(u.graduationYear).slice(-2)}` : "—"}
+                    </td>
+                    <td className="py-3 pr-3">
+                      {u.isVerified ? (
+                        <Badge className="gap-1 bg-gold/15 text-foreground border border-gold/40 hover:bg-gold/20">
+                          <CheckCircle2 className="h-3 w-3 text-gold" /> Verified
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary">Pending</Badge>
+                      )}
+                    </td>
+                    <td className="py-3 text-right">
+                      <Button
+                        size="sm"
+                        variant={u.isVerified ? "ghost" : "outline"}
+                        disabled={busyId === u.id}
+                        onClick={() => toggleVerify(u)}
+                      >
+                        {u.isVerified ? "Revoke" : "Verify"}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
 
-        <TabsContent value="alumni" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Recent Alumni</h3>
-            <Button>Add Alumni</Button>
-          </div>
-          <div className="grid gap-4">
-            {alumniData?.alumni?.slice(0, 5).map((alumni: any) => (
-              <Card key={alumni.id}>
-                <CardContent className="flex items-center justify-between p-4">
-                  <div className="flex items-center space-x-4">
-                    <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
-                      <span className="text-sm font-medium text-blue-600">
-                        {alumni.name.charAt(0)}
-                      </span>
-                    </div>
-                    <div>
-                      <p className="font-medium">{alumni.name}</p>
-                      <p className="text-sm text-gray-600">
-                        {alumni.degree} • Class of {alumni.graduationYear}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex space-x-2">
-                    <Button size="sm" variant="outline">
-                      <Mail size={16} />
-                    </Button>
-                    <Button size="sm" variant="outline">Edit</Button>
-                  </div>
-                </CardContent>
-              </Card>
+        <Card className="lg:col-span-4">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 font-serif text-xl font-medium">
+              <ShieldCheck className="h-4 w-4 text-gold" /> Recent activity
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {data.recentActivity.map((item) => (
+              <div key={item.id} className="border-l-2 border-border pl-3.5">
+                <p className="text-sm text-foreground">{item.description}</p>
+                <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3 w-3" /> {formatRelativeTime(item.timestamp)}
+                </p>
+              </div>
             ))}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="events" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Event Management</h3>
-            <Button asChild>
-              <Link href="/events/create">Create Event</Link>
-            </Button>
-          </div>
-          <div className="grid gap-4">
-            {eventsData?.slice(0, 5).map((event: any) => (
-              <Card key={event.id}>
-                <CardContent className="flex items-center justify-between p-4">
-                  <div>
-                    <p className="font-medium">{event.title}</p>
-                    <p className="text-sm text-gray-600">
-                      {new Date(event.date).toLocaleDateString()} • {event.rsvps?.length || 0} attending
-                    </p>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Badge variant={new Date(event.date) > new Date() ? 'default' : 'secondary'}>
-                      {new Date(event.date) > new Date() ? 'Upcoming' : 'Past'}
-                    </Badge>
-                    <Button size="sm" variant="outline">Edit</Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="mentorship" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Mentorship Requests</h3>
-          </div>
-          <div className="grid gap-4">
-            {mentorshipData?.slice(0, 5).map((request: any) => (
-              <Card key={request.id}>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="font-medium">{request.subject}</p>
-                    <Badge 
-                      variant={
-                        request.status === 'PENDING' ? 'destructive' :
-                        request.status === 'ACCEPTED' ? 'default' : 'secondary'
-                      }
-                    >
-                      {request.status}
-                    </Badge>
-                  </div>
-                  <p className="text-sm text-gray-600 mb-2">
-                    From: {request.mentee?.name} → To: {request.mentor?.user?.name}
-                  </p>
-                  <p className="text-sm text-gray-700 line-clamp-2">{request.message}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="donations" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Recent Donations</h3>
-          </div>
-          <div className="grid gap-4">
-            {donationsData?.slice(0, 5).map((donation: any) => (
-              <Card key={donation.id}>
-                <CardContent className="flex items-center justify-between p-4">
-                  <div>
-                    <p className="font-medium">{donation.user?.name}</p>
-                    <p className="text-sm text-gray-600">
-                      {donation.purpose || 'General Fund'}
-                    </p>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <span className="font-bold text-green-600">
-                      ${donation.amount.toLocaleString()}
-                    </span>
-                    <Badge 
-                      variant={
-                        donation.status === 'COMPLETED' ? 'default' :
-                        donation.status === 'PENDING' ? 'secondary' : 'destructive'
-                      }
-                    >
-                      {donation.status}
-                    </Badge>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
-      </Tabs>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

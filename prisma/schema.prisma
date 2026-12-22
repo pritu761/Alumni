@@ -1,9 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -14,91 +8,241 @@ datasource db {
 }
 
 model User {
-  id                Int      @id @default(autoincrement())
-  email             String   @unique
-  password          String
-  name              String
-  role              Role     @default(USER)
-  graduationYear    Int?
-  department        String?
-  currentJobTitle   String?
-  currentCompany    String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id              Int         @id @default(autoincrement())
+  email           String      @unique
+  password        String
+  name            String
+  role            Role        @default(USER)
+  accountType     AccountType @default(ALUMNI)
+  graduationYear  Int?
+  department      String?
+  currentJobTitle String?
+  currentCompany  String?
+  location        String?
+  bio             String?
+  skills          String? // JSON array string
+  linkedIn        String?
+  github          String?
+  website         String?
+  avatarUrl       String?
+  isMentor        Boolean     @default(false)
+  isVerified      Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
   // Relations
-  events            Event[]
-  rsvps             EventRSVP[]
-  donations         Donation[]
-  mentorshipRequests MentorshipRequest[] @relation("MenteeUser")
+  events              Event[]
+  rsvps               EventRSVP[]
+  donations           Donation[]
+  campaigns           Campaign[]
+  jobsPosted          Job[]
+  jobApplications     JobApplication[]
+  savedJobs           SavedJob[]
+  mentorshipRequests  MentorshipRequest[] @relation("MenteeUser")
   mentorshipResponses MentorshipRequest[] @relation("MentorUser")
+
+  @@index([accountType])
+  @@index([department])
+  @@index([graduationYear])
 }
 
 model Event {
-  id          Int      @id @default(autoincrement())
+  id          Int           @id @default(autoincrement())
   title       String
   description String?
+  category    EventCategory @default(NETWORKING)
   location    String?
+  isVirtual   Boolean       @default(false)
+  virtualUrl  String?
   date        DateTime
   endDate     DateTime?
   capacity    Int?
-  isPublic    Boolean  @default(true)
+  price       Float         @default(0)
+  isPublic    Boolean       @default(true)
   imageUrl    String?
   createdBy   Int
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 
   // Relations
-  creator     User      @relation(fields: [createdBy], references: [id])
-  rsvps       EventRSVP[]
+  creator User        @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  rsvps   EventRSVP[]
+
+  @@index([date])
+  @@index([category])
 }
 
 model EventRSVP {
-  id       Int      @id @default(autoincrement())
-  eventId  Int
-  userId   Int
-  status   RSVPStatus @default(PENDING)
-  createdAt DateTime @default(now())
+  id        Int        @id @default(autoincrement())
+  eventId   Int
+  userId    Int
+  status    RSVPStatus @default(CONFIRMED)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
 
   // Relations
-  event    Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, userId])
 }
 
-model MentorshipRequest {
-  id          Int      @id @default(autoincrement())
-  mentorId    Int
-  menteeId    Int
-  subject     String
-  message     String
-  status      MentorshipStatus @default(PENDING)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+model Job {
+  id           Int      @id @default(autoincrement())
+  title        String
+  company      String
+  location     String
+  jobType      JobType  @default(FULL_TIME)
+  salaryRange  String?
+  description  String
+  requirements String?
+  skills       String? // JSON array string
+  applyUrl     String?
+  featured     Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  postedById   Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   // Relations
-  mentor      User     @relation("MentorUser", fields: [mentorId], references: [id])
-  mentee      User     @relation("MenteeUser", fields: [menteeId], references: [id])
+  postedBy     User             @relation(fields: [postedById], references: [id], onDelete: Cascade)
+  applications JobApplication[]
+  savedBy      SavedJob[]
+
+  @@index([jobType])
+  @@index([isActive])
 }
 
-model Donation {
-  id        Int      @id @default(autoincrement())
+model JobApplication {
+  id        Int               @id @default(autoincrement())
+  jobId     Int
   userId    Int
-  amount    Float
-  currency  String   @default("USD")
-  purpose   String?
-  status    PaymentStatus @default(PENDING)
-  paymentId String?
+  note      String?
+  status    ApplicationStatus @default(SUBMITTED)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  // Relations
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, userId])
+}
+
+model SavedJob {
+  id        Int      @id @default(autoincrement())
+  jobId     Int
+  userId    Int
   createdAt DateTime @default(now())
 
   // Relations
-  user      User     @relation(fields: [userId], references: [id])
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, userId])
+}
+
+model MentorshipRequest {
+  id           Int              @id @default(autoincrement())
+  mentorId     Int
+  menteeId     Int
+  subject      String
+  message      String
+  area         String?
+  goals        String?
+  timeline     String?
+  responseNote String?
+  status       MentorshipStatus @default(PENDING)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  // Relations
+  mentor User @relation("MentorUser", fields: [mentorId], references: [id], onDelete: Cascade)
+  mentee User @relation("MenteeUser", fields: [menteeId], references: [id], onDelete: Cascade)
+
+  @@index([mentorId])
+  @@index([menteeId])
+  @@index([status])
+}
+
+model Campaign {
+  id           Int      @id @default(autoincrement())
+  slug         String   @unique
+  title        String
+  description  String
+  category     String   @default("Scholarships")
+  goalAmount   Float
+  raisedAmount Float    @default(0)
+  imageUrl     String?
+  isActive     Boolean  @default(true)
+  createdById  Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  createdBy User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  donations Donation[]
+
+  @@index([isActive])
+}
+
+model Donation {
+  id          Int           @id @default(autoincrement())
+  userId      Int
+  campaignId  Int?
+  amount      Float
+  currency    String        @default("USD")
+  purpose     String?
+  donorName   String?
+  donorEmail  String?
+  message     String?
+  isAnonymous Boolean       @default(false)
+  status      PaymentStatus @default(PENDING)
+  paymentId   String?
+  createdAt   DateTime      @default(now())
+
+  // Relations
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId])
+  @@index([status])
 }
 
 enum Role {
   ADMIN
   USER
+}
+
+enum AccountType {
+  ALUMNI
+  STUDENT
+  RECRUITER
+}
+
+enum EventCategory {
+  REUNION
+  NETWORKING
+  CAREER
+  WORKSHOP
+  LECTURE
+  SOCIAL
+}
+
+enum JobType {
+  FULL_TIME
+  PART_TIME
+  INTERNSHIP
+  CONTRACT
+  REMOTE
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  REVIEWING
+  INTERVIEW
+  OFFERED
+  CLOSED
 }
 
 enum RSVPStatus {

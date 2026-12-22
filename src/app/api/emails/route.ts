@@ -1,57 +1,36 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { sendEmail, sendWelcomeEmail, sendEventReminder } from '@/lib/email';
-import { verifyJWT } from '@/lib/jwt';
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { requireAdmin } from "@/lib/auth";
+import { sendEmail, sendEventReminder, sendWelcomeEmail } from "@/lib/email";
 
-export async function POST(request: NextRequest) {
+const emailPayloadSchema = z.object({
+  type: z.enum(["welcome", "event-reminder", "donation-confirmation"]),
+  recipient: z.string().email(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+
+export async function POST(request: Request) {
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
+
   try {
-    // Verify authentication
-    const token = request.cookies.get('auth-token')?.value;
-    if (!token) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const body = await request.json().catch(() => null);
+    const parsed = emailPayloadSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid email request" }, { status: 400 });
     }
 
-    const decoded = await verifyJWT(token);
-    if (!decoded) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
-    }
+    const { type, recipient, data = {} } = parsed.data;
+    const result =
+      type === "welcome"
+        ? await sendWelcomeEmail(recipient, data)
+        : type === "event-reminder"
+          ? await sendEventReminder(recipient, data)
+          : await sendEmail({ to: recipient, template: "donation-confirmation", data });
 
-    const body = await request.json();
-    const { type, recipient, data } = body;
-
-    if (!type || !recipient) {
-      return NextResponse.json({ error: 'Type and recipient are required' }, { status: 400 });
-    }
-
-    let result;
-    switch (type) {
-      case 'welcome':
-        result = await sendWelcomeEmail(recipient, data);
-        break;
-      case 'event-reminder':
-        result = await sendEventReminder(recipient, data);
-        break;
-      case 'custom':
-        result = await sendEmail({
-          to: recipient,
-          subject: data.subject,
-          template: data.template,
-          data: data.templateData,
-        });
-        break;
-      default:
-        return NextResponse.json({ error: 'Invalid email type' }, { status: 400 });
-    }
-
-    return NextResponse.json({ 
-      success: true, 
-      messageId: result.messageId 
-    });
-
+    return NextResponse.json({ success: true, ...result });
   } catch (error) {
-    console.error('Email sending error:', error);
-    return NextResponse.json(
-      { error: 'Failed to send email' },
-      { status: 500 }
-    );
+    console.error("Email send error:", error);
+    return NextResponse.json({ error: "Failed to send email" }, { status: 500 });
   }
 }

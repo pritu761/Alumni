@@ -1,91 +1,63 @@
-import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { prisma } from "@/lib/prisma";
+import { formatSafeUser, setAuthCookie, userSelfSelect } from "@/lib/auth";
+import { signSessionToken } from "@/lib/jwt";
+import { registerSchema } from "@/lib/validators";
+import { sendWelcomeEmail } from "@/lib/email";
 
 export async function POST(request: Request) {
   try {
-    const { name, email, password, graduationYear, department, currentJobTitle, currentCompany } = await request.json();
-
-    // Check if user already exists
-    let existingUser;
-    try {
-      existingUser = await prisma.user.findUnique({
-        where: { email }
-      });
-    } catch (dbError) {
-      console.error('Database connection error:', dbError);
+    const body = await request.json().catch(() => null);
+    const parsed = registerSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Database connection failed. Please try again later.' },
-        { status: 503 }
-      );
-    }
-
-    if (existingUser) {
-      return NextResponse.json(
-        { error: 'User already exists with this email' },
+        { error: parsed.error.issues[0]?.message || "Please check your registration details" },
         { status: 400 }
       );
     }
 
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 12);
-
-    // Create user
-    let user;
-    try {
-      user = await prisma.user.create({
-        data: {
-          name,
-          email,
-          password: hashedPassword,
-          graduationYear: graduationYear ? parseInt(graduationYear) : undefined,
-          department: department || undefined,
-          currentJobTitle: currentJobTitle || undefined,
-          currentCompany: currentCompany || undefined,
-          role: 'USER'
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          graduationYear: true,
-          department: true,
-          currentJobTitle: true,
-          currentCompany: true,
-        }
-      });
-    } catch (createError) {
-      console.error('User creation error:', createError);
-      return NextResponse.json(
-        { error: 'Failed to create user account. Please try again.' },
-        { status: 500 }
-      );
+    const data = parsed.data;
+    const existing = await prisma.user.findUnique({ where: { email: data.email } });
+    if (existing) {
+      return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
     }
 
-    // Generate JWT token
-    const token = jwt.sign(
-      { 
-        userId: user.id, 
-        email: user.email, 
-        name: user.name,
-        role: user.role 
+    const hashedPassword = await bcrypt.hash(data.password, 12);
+    const user = await prisma.user.create({
+      data: {
+        name: data.name,
+        email: data.email,
+        password: hashedPassword,
+        role: "USER",
+        accountType: data.accountType,
+        graduationYear: data.graduationYear ?? null,
+        department: data.department || null,
+        currentJobTitle: data.currentJobTitle || null,
+        currentCompany: data.currentCompany || null,
+        location: data.location || null,
+        isMentor: Boolean(data.isMentor),
       },
-      process.env.JWT_SECRET || 'Hello World',
-      { expiresIn: '7d' }
-    );
-
-    return NextResponse.json({
-      message: 'User created successfully',
-      user,
-      token,
+      select: userSelfSelect,
     });
-  } catch (error) {
-    console.error('Registration error:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
+
+    sendWelcomeEmail(user.email, { name: user.name }).catch(() => {});
+
+    const token = await signSessionToken({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      accountType: user.accountType,
+    });
+
+    const response = NextResponse.json(
+      { message: "Account created", user: formatSafeUser(user) },
+      { status: 201 }
     );
+    return setAuthCookie(response, token, request);
+  } catch (error) {
+    console.error("Registration error:", error);
+    return NextResponse.json({ error: "Unable to create account right now" }, { status: 500 });
   }
 }

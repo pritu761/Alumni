@@ -1,34 +1,22 @@
-// Authenticated fetcher for SWR that includes JWT token
-export const authenticatedFetcher = async (url: string) => {
-  // Get token from cookie
-  const getCookie = (name: string) => {
-    const value = `; ${document.cookie}`;
-    const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) return parts.pop()?.split(';').shift();
-    return null;
-  };
-
-  const token = getCookie('auth-token');
-  
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-  };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
+export async function apiFetcher<T = unknown>(url: string): Promise<T> {
   const response = await fetch(url, {
-    headers,
-    credentials: 'include', // Include cookies
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
   });
 
   if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
+    let message = `Request failed (${response.status})`;
+    try {
+      const data = await response.json();
+      if (typeof data?.error === "string") message = data.error;
+    } catch {
+      // Ignore parse error
+    }
+    throw new Error(message);
   }
 
-  return response.json();
-};
+  return response.json() as Promise<T>;
+}
 
-// Regular fetcher for public endpoints
-export const publicFetcher = (url: string) => fetch(url).then(res => res.json());
+export const authenticatedFetcher = apiFetcher;
+export const publicFetcher = apiFetcher;

@@ -1,112 +1,126 @@
-import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { parseSkills, requireAdmin, serializeSkills, userPublicSelect } from "@/lib/auth";
+import { registerSchema } from "@/lib/validators";
+import bcrypt from "bcryptjs";
 
-// GET: List all alumni with pagination and search
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '20');
-    const search = searchParams.get('search') || '';
-    const department = searchParams.get('department') || '';
-    const graduationYear = searchParams.get('graduationYear');
+    const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("limit") || "24", 10) || 24));
+    const search = (searchParams.get("search") || "").trim().toLowerCase();
+    const department = (searchParams.get("department") || "").trim().toLowerCase();
+    const graduationYearParam = searchParams.get("graduationYear");
+    const mentorsOnly = searchParams.get("mentors") === "true";
 
-    const skip = (page - 1) * limit;
-
-    // Build where clause
-    const where: any = {};
-
-    if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
-        { currentJobTitle: { contains: search, mode: 'insensitive' } },
-        { currentCompany: { contains: search, mode: 'insensitive' } }
-      ];
-    }
-
-    if (department) {
-      where.department = { contains: department, mode: 'insensitive' };
-    }
-
-    if (graduationYear) {
-      where.graduationYear = parseInt(graduationYear);
-    }
-
-    const alumni = await prisma.user.findMany({
-      where,
-      skip,
-      take: limit,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        graduationYear: true,
-        department: true,
-        currentJobTitle: true,
-        currentCompany: true,
-        createdAt: true,
+    const users = await prisma.user.findMany({
+      where: {
+        ...(graduationYearParam && graduationYearParam !== "all"
+          ? { graduationYear: Number.parseInt(graduationYearParam, 10) || undefined }
+          : {}),
+        ...(mentorsOnly ? { isMentor: true } : {}),
       },
-      orderBy: {
-        name: 'asc'
-      }
+      select: userPublicSelect,
+      orderBy: [{ isVerified: "desc" }, { name: "asc" }],
     });
 
-    const total = await prisma.user.count({ where });
+    const formatted = users.map((u) => ({
+      ...u,
+      skills: parseSkills(u.skills),
+      createdAt: u.createdAt.toISOString(),
+    }));
+
+    const filtered = formatted.filter((u) => {
+      if (department && department !== "all") {
+        if (!u.department?.toLowerCase().includes(department)) return false;
+      }
+      if (search) {
+        const haystack = [
+          u.name,
+          u.department,
+          u.currentJobTitle,
+          u.currentCompany,
+          u.location,
+          u.bio,
+          ...u.skills,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(search)) return false;
+      }
+      return true;
+    });
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const alumni = filtered.slice((page - 1) * limit, page * limit);
+
+    const departments = Array.from(new Set(formatted.map((u) => u.department).filter(Boolean))).sort();
+    const graduationYears = Array.from(
+      new Set(formatted.map((u) => u.graduationYear).filter((y): y is number => typeof y === "number"))
+    ).sort((a, b) => b - a);
 
     return NextResponse.json({
       alumni,
       total,
       page,
-      totalPages: Math.ceil(total / limit)
+      totalPages,
+      filters: { departments, graduationYears },
     });
   } catch (error) {
-    console.error('Error fetching alumni:', error);
-    // Return the users directly without pagination for now
-    try {
-      const users = await prisma.user.findMany({
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          graduationYear: true,
-          department: true,
-          currentJobTitle: true,
-          currentCompany: true,
-          createdAt: true,
-        },
-        orderBy: {
-          name: 'asc'
-        }
-      });
-      return NextResponse.json(users);
-    } catch (fallbackError) {
-      console.error('Fallback error:', fallbackError);
-      return NextResponse.json([]);
-    }
+    console.error("Error fetching alumni:", error);
+    return NextResponse.json({ error: "Failed to load alumni directory" }, { status: 500 });
   }
 }
 
-// POST: Create a new alumni profile
 export async function POST(request: Request) {
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
+
   try {
-    const data = await request.json();
-    
-    // Create alumni profile linked to user
-    const alumni = await prisma.user.create({
+    const body = await request.json().catch(() => null);
+    const parsed = registerSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid alumni data" },
+        { status: 400 }
+      );
+    }
+
+    const data = parsed.data;
+    const existing = await prisma.user.findUnique({ where: { email: data.email } });
+    if (existing) {
+      return NextResponse.json({ error: "A user with this email already exists" }, { status: 409 });
+    }
+
+    const hashedPassword = await bcrypt.hash(data.password, 12);
+    const created = await prisma.user.create({
       data: {
-        ...data,
-        skills: data.skills || [],
-        interests: data.interests || []
-      }
+        name: data.name,
+        email: data.email,
+        password: hashedPassword,
+        role: "USER",
+        accountType: data.accountType,
+        graduationYear: data.graduationYear ?? null,
+        department: data.department || null,
+        currentJobTitle: data.currentJobTitle || null,
+        currentCompany: data.currentCompany || null,
+        location: data.location || null,
+        skills: serializeSkills(null),
+        isMentor: Boolean(data.isMentor),
+        isVerified: true,
+      },
+      select: userPublicSelect,
     });
 
-    return NextResponse.json(alumni);
-  } catch (error) {
-    console.error('Error creating alumni:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
+      { ...created, skills: parseSkills(created.skills), createdAt: created.createdAt.toISOString() },
+      { status: 201 }
     );
+  } catch (error) {
+    console.error("Error creating alumni:", error);
+    return NextResponse.json({ error: "Failed to create alumni record" }, { status: 500 });
   }
 }
