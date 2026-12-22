@@ -1,83 +1,143 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, Suspense } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { motion } from "framer-motion";
+import { toast } from "sonner";
+import { GraduationCap, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
-import { Sparkles, ShieldCheck } from "lucide-react";
 
-function LoginForm() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const { login, isAuthenticated } = useAuth();
+function LoginFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-
-  useEffect(() => {
-    if (isAuthenticated) router.push(searchParams.get("redirect") || "/dashboard");
-  }, [isAuthenticated, router, searchParams]);
+  const { login } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault(); setIsLoading(true);
-    try {
-      const ok = await login(email, password);
-      if (ok) { toast.success("Welcome back!"); router.push(searchParams.get("redirect") || "/dashboard"); }
-      else toast.error("Check your credentials.");
-    } catch { toast.error("Something went wrong."); } finally { setIsLoading(false); }
+    e.preventDefault();
+    setSubmitting(true);
+    const result = await login(email, password);
+    setSubmitting(false);
+
+    if (!result.ok) {
+      toast.error(result.error || "Invalid email or password");
+      return;
+    }
+
+    toast.success(`Welcome back, ${result.user?.name.split(" ")[0] || ""}`);
+    const redirect = searchParams.get("redirect");
+    if (redirect && redirect.startsWith("/")) {
+      router.push(redirect);
+    } else if (result.user?.role === "ADMIN") {
+      router.push("/admin");
+    } else {
+      router.push("/dashboard");
+    }
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2">
-      {/* Left — animated blobs */}
-      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-zinc-950 text-white p-8">
-        <div className="absolute inset-0">
-          <motion.div animate={{ y: [-10, 10, -10], x: [-6, 6, -6] }} transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }} className="absolute -top-20 -left-20 h-80 w-80 rounded-full bg-violet-600/40 blur-3xl" />
-          <motion.div animate={{ y: [10, -10, 10], x: [8, -8, 8] }} transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }} className="absolute bottom-0 right-0 h-96 w-96 rounded-full bg-blue-600/30 blur-3xl" />
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff0a_1px,transparent_1px),linear-gradient(to_bottom,#ffffff0a_1px,transparent_1px)] bg-[size:24px_24px]" />
+    <div className="grid min-h-screen grid-cols-1 lg:grid-cols-12">
+      {/* Editorial Photo Panel */}
+      <div className="relative hidden overflow-hidden bg-primary lg:col-span-6 lg:block">
+        <Image
+          src="/images/auth-library.jpg"
+          alt="University reading room at dusk"
+          fill
+          priority
+          sizes="50vw"
+          className="object-cover"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-gradient-to-t from-[#11192b]/90 via-[#162138]/40 to-[#162138]/30"
+        />
+        <div className="relative flex h-full flex-col justify-between p-12 text-white">
+          <Link href="/" className="inline-flex w-fit items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 backdrop-blur-sm">
+              <GraduationCap className="h-5 w-5" />
+            </span>
+            <span className="font-serif text-xl font-medium">Alumni Network</span>
+          </Link>
+          <div className="max-w-md">
+            <p className="font-serif text-3xl font-medium leading-snug">
+              “A university is never just a place you leave—it’s a community you carry forward.”
+            </p>
+            <p className="mt-4 text-sm text-white/70">
+              Connect with graduates, mentor students, and stay close to campus life.
+            </p>
+          </div>
         </div>
-        <div className="relative">
-          <Link href="/" className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs backdrop-blur"><Sparkles className="w-3 h-3" /> Alumni Network</Link>
-          <h1 className="mt-6 text-4xl font-semibold tracking-tight leading-tight">Sign in with <span className="bg-gradient-to-r from-violet-300 to-blue-300 bg-clip-text text-transparent">delight</span></h1>
-          <p className="mt-2 text-sm text-white/70 max-w-sm">Fields focus with a soft glow, buttons spring. Your session is secure and PWA-ready.</p>
-        </div>
-        <div className="relative flex items-center gap-2 text-xs text-white/60"><ShieldCheck className="w-4 h-4" /> Encrypted • SSO-ready • 2FA soon</div>
       </div>
 
-      {/* Right — form */}
-      <div className="flex items-center justify-center p-6 sm:p-8 bg-[#FCFCF9]">
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="w-full max-w-md">
-          <Card className="rounded-[20px] border-zinc-200 shadow-sm">
-            <CardHeader className="text-center">
-              <CardTitle className="text-2xl tracking-tight">Welcome back</CardTitle>
-              <CardDescription>Sign in to your alumni account</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <motion.div initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 }} className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input id="email" type="email" placeholder="your@email.com" value={email} onChange={e=>setEmail(e.target.value)} required className="h-11 rounded-xl focus-visible:ring-2 focus-visible:ring-violet-500 transition-shadow" />
-                </motion.div>
-                <motion.div initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.15 }} className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
-                  <Input id="password" type="password" value={password} onChange={e=>setPassword(e.target.value)} required className="h-11 rounded-xl focus-visible:ring-2 focus-visible:ring-violet-500" />
-                </motion.div>
-                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-                  <Button type="submit" className="w-full h-11 rounded-xl bg-zinc-900 hover:bg-zinc-800" disabled={isLoading}>
-                    {isLoading ? <span className="inline-flex items-center gap-2"><span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" /> Signing in…</span> : "Sign in"}
-                  </Button>
-                </motion.div>
-              </form>
-              <div className="mt-6 text-center text-sm text-zinc-600">Don’t have an account? <Link href="/auth/register" className="font-medium text-zinc-900 hover:underline">Create one</Link></div>
-            </CardContent>
-          </Card>
-        </motion.div>
+      {/* Form Panel */}
+      <div className="flex flex-col justify-center bg-background px-6 py-12 sm:px-12 lg:col-span-6">
+        <div className="mx-auto w-full max-w-sm">
+          <Link href="/" className="mb-8 inline-flex items-center gap-2 lg:hidden">
+            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <GraduationCap className="h-4 w-4" />
+            </span>
+            <span className="font-serif text-lg font-medium text-foreground">Alumni Network</span>
+          </Link>
+
+          <h1 className="font-serif text-3xl font-medium tracking-tight text-foreground">
+            Sign in
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Access your directory profile, RSVPs, mentorship conversations, and saved roles.
+          </p>
+
+          <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="email">Email address</Label>
+              <Input
+                id="email"
+                type="email"
+                autoComplete="email"
+                required
+                placeholder="you@university.edu"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+
+            <Button type="submit" disabled={submitting} className="mt-2 w-full gap-2">
+              {submitting ? "Signing in..." : "Sign in"}
+              {!submitting && <ArrowRight className="h-4 w-4" />}
+            </Button>
+          </form>
+
+          <div className="mt-6 rounded-lg border border-border bg-surface/60 p-3.5 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">Demo accounts (password: Alumni2026!)</p>
+            <p className="mt-1">Admin: admin@alumninetwork.edu</p>
+            <p>Alumni: sarah.chen@alumninetwork.edu · Student: maya.lin@alumninetwork.edu</p>
+          </div>
+
+          <p className="mt-6 text-center text-sm text-muted-foreground">
+            New to the network?{" "}
+            <Link href="/auth/register" className="font-medium text-foreground underline underline-offset-4">
+              Create an account
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -85,8 +145,8 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen grid place-items-center"><div className="w-8 h-8 rounded-full border-2 border-zinc-900 border-t-transparent animate-spin" /></div>}>
-      <LoginForm />
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <LoginFormInner />
     </Suspense>
   );
 }

@@ -2,355 +2,384 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { motion } from "framer-motion";
+import useSWR from "swr";
+import {
+  ArrowRight,
+  Calendar,
+  MapPin,
+  Users,
+  Briefcase,
+  BookOpen,
+  HeartHandshake,
+  Quote,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Users, Calendar, BookOpen, DollarSign, ArrowRight, Star, Trophy, Heart, Globe, Sparkles, ShieldCheck, Zap } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
-import WaveAnimation from "@/components/WaveAnimation";
-import HorizontalScroll from "@/components/HorizontalScroll";
-import { Reveal, Stagger, StaggerItem, AnimatedCounter, ScrollProgress, TiltCard } from "@/components/motion";
+import { apiFetcher } from "@/lib/fetcher";
+import { EVENT_CATEGORY_LABELS, formatCurrency, formatDate } from "@/lib/format";
+import { Reveal, Stagger, StaggerItem } from "@/components/motion";
 
-export default function Home() {
-  const { isAuthenticated, isLoading } = useAuth();
+interface StatsResponse {
+  stats: {
+    alumniCount: number;
+    eventCount: number;
+    mentorCount: number;
+    jobCount: number;
+    totalRaised: number;
+  };
+  upcomingEvents: Array<{
+    id: number;
+    title: string;
+    category: string;
+    location: string | null;
+    isVirtual: boolean;
+    date: string;
+    imageUrl: string | null;
+    _count: { rsvps: number };
+  }>;
+}
 
-  const features = [
-    {
-      title: "Alumni Directory",
-      description: "Connect with fellow alumni and discover career opportunities across industries",
-      icon: Users,
-      href: "/alumni",
-      color: "from-blue-500 to-cyan-500",
-      accent: "bg-blue-50 text-blue-600",
-    },
-    {
-      title: "Events & Reunions",
-      description: "Stay updated with upcoming events, reunions, and networking opportunities",
-      icon: Calendar,
-      href: "/events",
-      color: "from-violet-500 to-fuchsia-500",
-      accent: "bg-violet-50 text-violet-600",
-    },
-    {
-      title: "Mentorship Program",
-      description: "Find experienced mentors or become one to guide fellow alumni",
-      icon: BookOpen,
-      href: "/mentorship",
-      color: "from-emerald-500 to-teal-500",
-      accent: "bg-emerald-50 text-emerald-600",
-    },
-    {
-      title: "Give Back",
-      description: "Support your alma mater through donations and meaningful contributions",
-      icon: DollarSign,
-      href: "/donations",
-      color: "from-orange-500 to-red-500",
-      accent: "bg-orange-50 text-orange-600",
-    },
-  ];
+const pillars = [
+  {
+    title: "Alumni Directory",
+    description: "Find classmates, industry peers, and regional chapters across departments and graduation decades.",
+    href: "/alumni",
+    cta: "Browse directory",
+    icon: Users,
+  },
+  {
+    title: "Events & Reunions",
+    description: "RSVP for homecoming galas, leadership summits, local mixers, and virtual office hours.",
+    href: "/events",
+    cta: "View calendar",
+    icon: Calendar,
+  },
+  {
+    title: "Career Board",
+    description: "Explore full-time roles, internships, and founding opportunities posted directly by fellow graduates.",
+    href: "/jobs",
+    cta: "Explore open roles",
+    icon: Briefcase,
+  },
+  {
+    title: "Mentorship",
+    description: "Connect one-on-one with experienced mentors or offer guidance to students stepping into their careers.",
+    href: "/mentorship",
+    cta: "Meet mentors",
+    icon: BookOpen,
+  },
+];
 
-  const stats = [
-    { label: "Alumni Registered", value: "5,000+", icon: Users },
-    { label: "Events Hosted", value: "150+", icon: Calendar },
-    { label: "Mentorship Connections", value: "800+", icon: Heart },
-    { label: "Donations Raised", value: "$2M+", icon: Trophy },
-  ];
+const testimonials = [
+  {
+    quote:
+      "My mentor from the Class of 2015 reviewed every draft of our seed deck and introduced us to our first engineering hire.",
+    name: "Maya Lin",
+    detail: "Computer Science ’27",
+  },
+  {
+    quote:
+      "Staying connected here feels effortless—no noise, just thoughtful people willing to take a twenty-minute call when it matters.",
+    name: "Marcus Reed",
+    detail: "Co-Founder, Helios Robotics ’15",
+  },
+  {
+    quote:
+      "Returning for the Homecoming Gala reminded me how far this community reaches across medicine, design, climate, and engineering.",
+    name: "Dr. Elena Morales",
+    detail: "Bioengineering ’13",
+  },
+];
 
-  const testimonials = [
-    {
-      name: "Sarah Chen",
-      role: "Software Engineer at Google",
-      year: "Class of 2018",
-      content: "The alumni network helped me land my dream job. The mentorship program connected me with industry leaders who guided my career path.",
-      rating: 5,
-    },
-    {
-      name: "Michael Rodriguez",
-      role: "Startup Founder",
-      year: "Class of 2015",
-      content: "Through this platform, I found my co-founder and received invaluable advice from experienced entrepreneurs in our network.",
-      rating: 5,
-    },
-    {
-      name: "Dr. Emily Johnson",
-      role: "Research Scientist",
-      year: "Class of 2012",
-      content: "The ongoing connections and collaborative opportunities have been instrumental in advancing my research and career.",
-      rating: 5,
-    },
-    {
-      name: "Arjun Patel",
-      role: "Product Manager at Amazon",
-      year: "Class of 2017",
-      content: "The community is genuinely helpful — from referrals to real mentorship. It feels like an extended family.",
-      rating: 5,
-    },
-    {
-      name: "Lisa Wang",
-      role: "UX Lead at Figma",
-      year: "Class of 2016",
-      content: "Beautifully built and actually useful. I’ve both received and given mentorship here.",
-      rating: 5,
-    },
-  ];
+export default function HomePage() {
+  const { isAuthenticated } = useAuth();
+  const { data } = useSWR<StatsResponse>("/api/stats", apiFetcher);
+
+  const stats = data?.stats;
+  const upcomingEvents = data?.upcomingEvents ?? [];
 
   return (
-    <div className="min-h-screen bg-[#FCFCF9]">
-      <ScrollProgress />
+    <div className="bg-background">
+      {/* Editorial Hero */}
+      <section className="relative isolate overflow-hidden border-b border-border bg-primary text-primary-foreground">
+        <Image
+          src="/images/hero-campus.jpg"
+          alt="University courtyard and library at golden hour"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center opacity-35 dark:opacity-25"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-gradient-to-t from-[#11192b]/95 via-[#162138]/75 to-[#162138]/55"
+        />
 
-      {/* HERO */}
-      <section className="relative overflow-hidden bg-zinc-950 text-white">
-        {/* aurora blobs */}
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-32 -left-32 h-[600px] w-[600px] rounded-full bg-violet-600/30 blur-[100px] animate-blob" />
-          <div className="absolute -top-20 right-0 h-[560px] w-[560px] rounded-full bg-blue-600/25 blur-[100px] animate-blob" style={{ animationDelay: "-6s" }} />
-          <div className="absolute bottom-0 left-1/2 h-[700px] w-[900px] -translate-x-1/2 rounded-full bg-teal-500/20 blur-[110px] animate-blob" style={{ animationDelay: "-12s" }} />
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff0a_1px,transparent_1px),linear-gradient(to_bottom,#ffffff0a_1px,transparent_1px)] bg-[size:32px_32px] [mask-image:radial-gradient(ellipse_80%_50%_at_50%_0%,#000_70%,transparent_110%)]" />
-        </div>
-
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-28 lg:pt-20 lg:pb-36">
-          {/* top badge */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.25, 0.1, 0.25, 1] }}
-            className="mx-auto flex w-fit items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 backdrop-blur text-xs font-medium text-white/80"
-          >
-            <span className="grid place-items-center w-5 h-5 rounded-full bg-white text-zinc-900">
-              <Sparkles className="w-3 h-3" />
-            </span>
-            Future-ready alumni experience • Built with Next 16 & Turbopack
-          </motion.div>
-
-          <div className="mt-8 text-center">
-            <motion.div
-              initial={{ opacity: 0, y: 16, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.7, delay: 0.1, ease: [0.25, 0.1, 0.25, 1] }}
-              className="flex justify-center mb-6"
-            >
-              <div className="relative">
-                <div className="absolute -inset-3 bg-gradient-to-r from-violet-600 to-blue-600 rounded-full blur-xl opacity-40 animate-pulse" />
-                <Image
-                  src="/icons/icon-192x192.png"
-                  alt="Alumni Network"
-                  width={92}
-                  height={92}
-                  className="relative rounded-[22px] shadow-2xl ring-1 ring-white/20"
-                />
-              </div>
-            </motion.div>
-
-            <motion.h1
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.18, ease: [0.25, 0.1, 0.25, 1] }}
-              className="mx-auto max-w-4xl text-4xl sm:text-5xl md:text-6xl lg:text-[4.5rem] font-semibold tracking-[-0.03em] leading-[0.95]"
-            >
-              Welcome to our
-              <br />
-              <span className="bg-gradient-to-r from-white via-violet-200 to-blue-200 bg-clip-text text-transparent">Alumni Network</span>
-            </motion.h1>
-
-            <motion.p
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.28 }}
-              className="mx-auto mt-5 max-w-2xl text-[15px] sm:text-base leading-relaxed text-white/70"
-            >
-              Connect, grow, and give back. Join <span className="text-white font-medium">thousands of alumni</span> building lasting relationships and creating opportunities together — with a delightful, fast, and accessible experience.
-            </motion.p>
-
-            {!isLoading && (
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, delay: 0.36 }}
-                className="mt-8 flex flex-col sm:flex-row gap-3 justify-center"
-              >
-                {isAuthenticated ? (
-                  <>
-                    <Button size="lg" asChild className="rounded-full px-8 h-11 bg-white text-zinc-900 hover:bg-zinc-100 shadow-lg group">
-                      <Link href="/alumni" className="flex items-center gap-2">
-                        Browse Alumni <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
-                      </Link>
-                    </Button>
-                    <Button size="lg" variant="outline" asChild className="rounded-full px-8 h-11 border-white/20 bg-white/5 text-white hover:bg-white hover:text-zinc-900 backdrop-blur">
-                      <Link href="/events">View Events</Link>
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button size="lg" asChild className="rounded-full px-8 h-11 bg-white text-zinc-900 hover:bg-zinc-100 shadow-lg group">
-                      <Link href="/auth/register" className="flex items-center gap-2">
-                        Join network <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
-                      </Link>
-                    </Button>
-                    <Button size="lg" variant="outline" asChild className="rounded-full px-8 h-11 border-white/15 bg-white/5 text-white hover:bg-white hover:text-zinc-900">
-                      <Link href="/alumni">Browse Alumni</Link>
-                    </Button>
-                  </>
-                )}
-              </motion.div>
-            )}
-
-            {/* trust row */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.6, duration: 0.6 }}
-              className="mt-8 flex flex-wrap items-center justify-center gap-2 text-xs text-white/60"
-            >
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1.5"><ShieldCheck className="w-3.5 h-3.5" /> Verified alumni</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1.5"><Zap className="w-3.5 h-3.5" /> Instant search</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1.5"><Globe className="w-3.5 h-3.5" /> PWA-ready</span>
-            </motion.div>
-          </div>
-
-          {/* stats */}
-          <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-3 max-w-5xl mx-auto">
-            {stats.map((s, i) => {
-              const Icon = s.icon;
-              return (
-                <motion.div
-                  key={s.label}
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.5 + i * 0.06, duration: 0.5 }}
-                  className="rounded-2xl border border-white/10 bg-white/[0.06] backdrop-blur-xl p-5 hover:bg-white/[0.08] transition-colors"
-                >
-                  <Icon className="w-5 h-5 text-white/70 mb-3" />
-                  <div className="text-2xl font-semibold tracking-tight">
-                    <AnimatedCounter value={s.value} />
-                  </div>
-                  <div className="text-xs font-medium tracking-wide text-white/60 uppercase">{s.label}</div>
-                </motion.div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="absolute bottom-0 left-0 right-0">
-          <WaveAnimation />
-        </div>
-      </section>
-
-      {/* FEATURES */}
-      <section className="py-14 lg:py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <Reveal className="text-center max-w-2xl mx-auto">
-            <div className="inline-flex items-center gap-2 rounded-full border bg-white px-3 py-1 text-xs font-medium text-zinc-600 shadow-sm">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" /> Everything you need to stay connected
-            </div>
-            <h2 className="mt-4 text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-900">
-              A platform that <span className="text-gradient">moves with you</span>
-            </h2>
-            <p className="mt-3 text-sm sm:text-[15px] leading-relaxed text-zinc-600">
-              Search, connect, and collaborate with delightful micro-interactions, fast navigation, and offline-ready PWA support.
+        <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+          <Reveal className="max-w-3xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#d9b377]">
+              Official Graduate Community
             </p>
-          </Reveal>
+            <h1 className="mt-4 font-serif text-4xl font-medium leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-[3.75rem]">
+              Where every graduating class stays connected to what comes next.
+            </h1>
+            <p className="mt-6 max-w-2xl text-base leading-relaxed text-white/80 sm:text-lg">
+              Reconnect with classmates, discover career opportunities shared by fellow alumni, mentor emerging scholars, and strengthen the programs that shaped us.
+            </p>
 
-          <Stagger className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {features.map((f) => {
-              const Icon = f.icon;
-              return (
-                <StaggerItem key={f.title}>
-                  <TiltCard className="h-full">
-                    <Link href={f.href} className="block h-full">
-                      <Card className="h-full group relative overflow-hidden rounded-[20px] border-zinc-200 bg-white hover:shadow-lg hover:shadow-zinc-200/50 transition-all duration-300 hover:-translate-y-1">
-                        <div className={`h-1 w-full bg-gradient-to-r ${f.color}`} />
-                        <CardHeader className="pt-6">
-                          <div className={`inline-flex w-fit rounded-xl p-2.5 ${f.accent} ring-1 ring-black/5 group-hover:scale-105 transition-transform`}>
-                            <Icon className="h-5 w-5" />
-                          </div>
-                          <CardTitle className="text-[15px] font-semibold tracking-tight mt-3">{f.title}</CardTitle>
-                        </CardHeader>
-                        <CardContent className="pt-0">
-                          <CardDescription className="text-sm leading-relaxed text-zinc-600">{f.description}</CardDescription>
-                          <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-zinc-900 group-hover:gap-1.5 transition-all">
-                            Learn more <ArrowRight className="w-4 h-4" />
-                          </span>
-                        </CardContent>
-                      </Card>
+            <div className="mt-9 flex flex-wrap items-center gap-3">
+              {isAuthenticated ? (
+                <>
+                  <Button
+                    size="lg"
+                    asChild
+                    className="h-11 rounded-md bg-white px-6 text-[#18233a] hover:bg-white/90"
+                  >
+                    <Link href="/dashboard" className="gap-2">
+                      Open dashboard <ArrowRight className="h-4 w-4" />
                     </Link>
-                  </TiltCard>
-                </StaggerItem>
-              );
-            })}
-          </Stagger>
-        </div>
-      </section>
-
-      {/* TESTIMONIALS */}
-      <section className="py-12 lg:py-16 bg-white border-y">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <Reveal className="text-center max-w-2xl mx-auto">
-            <h2 className="text-3xl font-semibold tracking-tight text-zinc-900">What our alumni say</h2>
-            <p className="mt-2 text-sm text-zinc-600">Real stories from a vibrant, supportive community.</p>
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    asChild
+                    className="h-11 rounded-md border-white/30 bg-white/10 px-6 text-white hover:bg-white/20 hover:text-white"
+                  >
+                    <Link href="/alumni">Browse directory</Link>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="lg"
+                    asChild
+                    className="h-11 rounded-md bg-white px-6 text-[#18233a] hover:bg-white/90"
+                  >
+                    <Link href="/auth/register" className="gap-2">
+                      Join the network <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    asChild
+                    className="h-11 rounded-md border-white/30 bg-white/10 px-6 text-white hover:bg-white/20 hover:text-white"
+                  >
+                    <Link href="/alumni">Explore directory</Link>
+                  </Button>
+                </>
+              )}
+            </div>
           </Reveal>
 
-          <div className="mt-8">
-            <HorizontalScroll>
-              {testimonials.map((t, idx) => (
-                <Card key={idx} className="min-w-[320px] max-w-[360px] rounded-2xl border-zinc-200 shadow-sm hover:shadow-md transition-shadow">
-                  <CardContent className="p-6">
-                    <div className="flex gap-1 mb-3">
-                      {Array.from({ length: t.rating }).map((_, i) => (
-                        <Star key={i} className="w-4 h-4 text-amber-500 fill-amber-500" />
-                      ))}
-                    </div>
-                    <p className="text-sm leading-relaxed text-zinc-700">“{t.content}”</p>
-                    <div className="mt-4 flex items-center gap-3">
-                      <div className="grid place-items-center w-9 h-9 rounded-full bg-zinc-900 text-white text-sm font-semibold">
-                        {t.name.charAt(0)}
-                      </div>
-                      <div>
-                        <div className="text-sm font-semibold text-zinc-900 leading-none">{t.name}</div>
-                        <div className="text-xs text-zinc-600">{t.role} • {t.year}</div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </HorizontalScroll>
+          {/* Live database metrics strip */}
+          <div className="mt-14 grid grid-cols-2 gap-6 border-t border-white/15 pt-8 sm:grid-cols-4">
+            <div>
+              <p className="font-serif text-3xl font-medium tabular-nums text-white sm:text-4xl">
+                {stats ? stats.alumniCount.toLocaleString() : "—"}
+              </p>
+              <p className="mt-1 text-xs font-medium uppercase tracking-[0.12em] text-white/65">
+                Active Members
+              </p>
+            </div>
+            <div>
+              <p className="font-serif text-3xl font-medium tabular-nums text-white sm:text-4xl">
+                {stats ? stats.mentorCount.toLocaleString() : "—"}
+              </p>
+              <p className="mt-1 text-xs font-medium uppercase tracking-[0.12em] text-white/65">
+                Available Mentors
+              </p>
+            </div>
+            <div>
+              <p className="font-serif text-3xl font-medium tabular-nums text-white sm:text-4xl">
+                {stats ? stats.jobCount.toLocaleString() : "—"}
+              </p>
+              <p className="mt-1 text-xs font-medium uppercase tracking-[0.12em] text-white/65">
+                Open Opportunities
+              </p>
+            </div>
+            <div>
+              <p className="font-serif text-3xl font-medium tabular-nums text-white sm:text-4xl">
+                {stats ? formatCurrency(stats.totalRaised, "USD", stats.totalRaised >= 10000) : "—"}
+              </p>
+              <p className="mt-1 text-xs font-medium uppercase tracking-[0.12em] text-white/65">
+                Community Giving
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-zinc-950" />
-        <div className="absolute inset-0 bg-gradient-to-br from-violet-600/20 via-blue-600/20 to-teal-500/20" />
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff08_1px,transparent_1px),linear-gradient(to_bottom,#ffffff08_1px,transparent_1px)] bg-[size:28px_28px]" />
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20 text-center">
-          <Reveal>
-            <Globe className="w-8 h-8 text-white/70 mx-auto mb-4" />
-            <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">Ready to get started?</h2>
-            <p className="mx-auto mt-3 max-w-2xl text-sm sm:text-[15px] leading-relaxed text-white/70">
-              Join our thriving community and start building meaningful connections today. Your next opportunity is one connection away.
+      {/* Core Pillars */}
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+        <Reveal className="max-w-xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold">
+            Inside the network
+          </p>
+          <h2 className="mt-2 font-serif text-3xl font-medium tracking-tight text-foreground sm:text-4xl">
+            Built for genuine relationships and lasting impact.
+          </h2>
+        </Reveal>
+
+        <Stagger className="mt-12 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+          {pillars.map((item) => {
+            const Icon = item.icon;
+            return (
+              <StaggerItem key={item.href}>
+                <Link
+                  href={item.href}
+                  className="group flex h-full flex-col justify-between bg-card p-7 transition-colors hover:bg-surface"
+                >
+                  <div>
+                    <Icon className="h-5 w-5 text-gold" strokeWidth={1.75} />
+                    <h3 className="mt-5 font-serif text-xl font-medium text-foreground">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+                      {item.description}
+                    </p>
+                  </div>
+                  <span className="mt-7 inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+                    {item.cta}
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                  </span>
+                </Link>
+              </StaggerItem>
+            );
+          })}
+        </Stagger>
+      </section>
+
+      {/* Upcoming Events */}
+      <section className="border-y border-border bg-surface/60">
+        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold">
+                Calendar
+              </p>
+              <h2 className="mt-2 font-serif text-3xl font-medium tracking-tight text-foreground">
+                Upcoming gatherings
+              </h2>
+            </div>
+            <Button variant="outline" asChild className="w-fit gap-1.5 rounded-md">
+              <Link href="/events">
+                See all events <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
+          </div>
+
+          <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+            {upcomingEvents.length > 0
+              ? upcomingEvents.map((event) => (
+                  <Link
+                    key={event.id}
+                    href={`/events/${event.id}`}
+                    className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-shadow hover:shadow-md"
+                  >
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
+                      <Image
+                        src={event.imageUrl || "/images/event-summit.jpg"}
+                        alt={event.title}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 33vw"
+                        className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
+                    </div>
+                    <div className="flex flex-1 flex-col p-5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="secondary" className="text-[11px] font-medium">
+                          {EVENT_CATEGORY_LABELS[event.category] || event.category}
+                        </Badge>
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {formatDate(event.date)}
+                        </span>
+                      </div>
+                      <h3 className="mt-3 font-serif text-lg font-medium leading-snug text-foreground group-hover:text-primary dark:group-hover:text-gold">
+                        {event.title}
+                      </h3>
+                      <div className="mt-auto flex items-center gap-1.5 pt-4 text-xs text-muted-foreground">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          {event.isVirtual ? "Virtual event" : event.location || "Campus"}
+                        </span>
+                        <span className="ml-auto tabular-nums">
+                          {event._count.rsvps} going
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                ))
+              : Array.from({ length: 3 }).map((_, idx) => (
+                  <div key={idx} className="h-72 animate-pulse rounded-xl border border-border bg-muted/50" />
+                ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Giving Feature Split */}
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+          <div className="relative aspect-[16/10] overflow-hidden rounded-xl border border-border lg:col-span-7">
+            <Image
+              src="/images/giving-lab.jpg"
+              alt="Students collaborating inside the robotics and innovation laboratory"
+              fill
+              sizes="(max-width: 1024px) 100vw, 58vw"
+              className="object-cover"
+            />
+          </div>
+          <Reveal className="lg:col-span-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold">
+              Annual Giving
             </p>
-            <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-              <Button size="lg" asChild className="rounded-full bg-white text-zinc-900 hover:bg-zinc-100 px-8 h-11">
-                <Link href="/auth/register" className="flex items-center gap-2">
-                  Create your profile <ArrowRight className="w-4 h-4" />
+            <h2 className="mt-2 font-serif text-3xl font-medium tracking-tight text-foreground sm:text-4xl">
+              Fund the labs, scholarships, and fellowships ahead.
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+              Every contribution directly supports first-generation scholars, modern laboratory spaces, and summer public-interest fellowships across campus.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Button asChild className="gap-2 rounded-md bg-primary text-primary-foreground">
+                <Link href="/donations">
+                  <HeartHandshake className="h-4 w-4" /> Explore campaigns
                 </Link>
               </Button>
-              <Button size="lg" variant="outline" asChild className="rounded-full border-white/20 bg-white/5 text-white hover:bg-white hover:text-zinc-900 px-8 h-11">
-                <Link href="/alumni">Explore network</Link>
+              <Button variant="outline" asChild className="rounded-md">
+                <Link href="/donations/donate">Make a gift</Link>
               </Button>
             </div>
           </Reveal>
         </div>
       </section>
 
-      <footer className="border-t bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between text-xs text-zinc-500">
-          <span>© {new Date().getFullYear()} DEV DREAMERS. All rights reserved.</span>
-          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 bg-zinc-50">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> All systems operational
-          </span>
+      {/* Voices from the Community */}
+      <section className="border-t border-border bg-surface/50">
+        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold">
+            Perspectives
+          </p>
+          <h2 className="mt-2 font-serif text-3xl font-medium tracking-tight text-foreground">
+            Stories from across the network
+          </h2>
+
+          <div className="mt-10 grid grid-cols-1 gap-8 md:grid-cols-3">
+            {testimonials.map((t) => (
+              <figure key={t.name} className="flex flex-col border-t border-border pt-6">
+                <Quote className="h-4 w-4 text-gold" />
+                <blockquote className="mt-4 flex-1 text-[15px] leading-relaxed text-foreground/90">
+                  “{t.quote}”
+                </blockquote>
+                <figcaption className="mt-5">
+                  <p className="text-sm font-semibold text-foreground">{t.name}</p>
+                  <p className="text-xs text-muted-foreground">{t.detail}</p>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
         </div>
-      </footer>
+      </section>
     </div>
   );
 }

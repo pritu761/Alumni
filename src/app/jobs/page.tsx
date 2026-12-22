@@ -1,116 +1,268 @@
 "use client";
 
 import { useState } from "react";
-import { motion, AnimatePresence, LayoutGroup } from "framer-motion";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Briefcase, MapPin, Clock, DollarSign, Users, Building2, Search, Plus, XCircle, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { Reveal } from "@/components/motion";
+import useSWR from "swr";
+import { toast } from "sonner";
+import {
+  Briefcase,
+  MapPin,
+  Bookmark,
+  BookmarkCheck,
+  CheckCircle2,
+  Plus,
+  Search,
+  DollarSign,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/PageHeader";
+import { useAuth } from "@/lib/auth-context";
+import { apiFetcher } from "@/lib/fetcher";
+import { formatRelativeTime, JOB_TYPE_LABELS } from "@/lib/format";
+
+interface JobItem {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  jobType: string;
+  salaryRange: string | null;
+  description: string;
+  requirements: string | null;
+  skills: string[];
+  featured: boolean;
+  createdAt: string;
+  postedBy: { id: number; name: string; graduationYear: number | null };
+  applicationCount: number;
+  hasApplied: boolean;
+  isSaved: boolean;
+}
+
+const jobTypes = ["ALL", ...Object.keys(JOB_TYPE_LABELS)];
 
 export default function JobsPage() {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [locationFilter, setLocationFilter] = useState("all");
-  const [typeFilter, setTypeFilter] = useState("all");
+  const { isAuthenticated } = useAuth();
+  const [search, setSearch] = useState("");
+  const [jobType, setJobType] = useState("ALL");
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const jobs = [
-    { id: 1, title: "Senior Software Engineer", company: "TechCorp Inc", location: "San Francisco, CA", type: "Full-time", salary: "$120k — $160k", description: "Build scalable web apps with a stellar alumni team.", requirements: ["5+ yrs React", "Node.js", "AWS"], posted: "2 days ago", applicants: 45, recruiter: "Sarah Johnson", featured: true },
-    { id: 2, title: "Product Manager", company: "InnovateCo", location: "New York, NY", type: "Full-time", salary: "$100k — $140k", description: "Lead product strategy cross-functionally.", requirements: ["3+ yrs PM", "Agile", "Data"], posted: "1 week ago", applicants: 28, recruiter: "Michael Chen" },
-    { id: 3, title: "Data Science Intern", company: "DataTech", location: "Boston, MA", type: "Internship", salary: "$25/hr", description: "ML projects for the summer.", requirements: ["Python", "Stats", "Enrolled"], posted: "3 days ago", applicants: 67, recruiter: "Emily Rodriguez" },
-    { id: 4, title: "Marketing Coordinator", company: "BrandBuilder", location: "Remote", type: "Full-time", salary: "$50k — $65k", description: "Campaigns & social.", requirements: ["Digital marketing", "Content", "Social"], posted: "5 days ago", applicants: 34, recruiter: "David Park" },
-    { id: 5, title: "UX Designer", company: "DesignStudio", location: "Austin, TX", type: "Contract", salary: "$70/hr", description: "Mobile & web UX.", requirements: ["Portfolio", "Figma", "Research"], posted: "1 day ago", applicants: 52, recruiter: "Lisa Wong" },
-  ];
+  const params = new URLSearchParams();
+  if (search.trim()) params.set("search", search.trim());
+  if (jobType !== "ALL") params.set("jobType", jobType);
 
-  const jobTypes = ["Full-time", "Part-time", "Contract", "Internship"];
-  const locations = ["San Francisco, CA", "New York, NY", "Boston, MA", "Austin, TX", "Remote"];
-  const filtered = jobs.filter(j => {
-    const q = searchTerm.toLowerCase();
-    const mSearch = !q || `${j.title} ${j.company} ${j.description}`.toLowerCase().includes(q);
-    const mLoc = locationFilter === "all" || j.location === locationFilter;
-    const mType = typeFilter === "all" || j.type === typeFilter;
-    return mSearch && mLoc && mType;
-  });
+  const { data: jobs, isLoading, mutate } = useSWR<JobItem[]>(
+    `/api/jobs?${params.toString()}`,
+    apiFetcher
+  );
+
+  const handleSave = async (jobId: number) => {
+    if (!isAuthenticated) {
+      toast.error("Please sign in to save opportunities");
+      return;
+    }
+    setBusyKey(`save-${jobId}`);
+    try {
+      const response = await fetch(`/api/jobs/${jobId}/save`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        toast.error(data.error || "Failed to update saved job");
+        return;
+      }
+      toast.success(data.saved ? "Saved to your list" : "Removed from saved roles");
+      await mutate();
+    } catch {
+      toast.error("Unable to reach server");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleApply = async (jobId: number) => {
+    if (!isAuthenticated) {
+      toast.error("Please sign in to apply for roles");
+      return;
+    }
+    setBusyKey(`apply-${jobId}`);
+    try {
+      const response = await fetch(`/api/jobs/${jobId}/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({}),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        toast.error(data.error || "Unable to submit application");
+        return;
+      }
+      toast.success("Application submitted to the hiring alumni");
+      await mutate();
+    } catch {
+      toast.error("Unable to reach server");
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#FCFCF9]">
-      <section className="relative overflow-hidden border-b bg-zinc-950 text-white">
-        <div className="absolute inset-0 bg-gradient-to-br from-violet-600/20 via-blue-600/15 to-transparent" />
-        <motion.div initial={{ x: -20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.6 }} className="absolute right-0 top-0 h-full w-1/2 hidden lg:block opacity-30">
-          <div className="h-full w-full bg-[linear-gradient(110deg,#fff_1px,transparent_1px)] bg-[size:20px_20px] [mask-image:linear-gradient(to_left,black,transparent)]" />
-        </motion.div>
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-          <Reveal>
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              <div>
-                <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/10 px-3 py-1 text-xs font-medium backdrop-blur"><Briefcase className="w-3.5 h-3.5" /> Job Board <Sparkles className="w-3 h-3 text-yellow-300" /></span>
-                <h1 className="mt-3 text-3xl sm:text-4xl font-semibold tracking-tight">Opportunities that <span className="bg-gradient-to-r from-violet-300 to-blue-300 bg-clip-text text-transparent">slide to you</span></h1>
-                <p className="mt-2 text-sm text-white/70 max-w-xl">Filter chips morph with <code className="bg-white/10 px-1 rounded">layout</code> animation. Cards enter from the right.</p>
-              </div>
-              <Button asChild size="lg" className="rounded-full bg-white text-zinc-900 hover:bg-zinc-100 gap-2"><Link href="/jobs/create"><Plus className="w-5 h-5" /> Post a job</Link></Button>
-            </div>
-          </Reveal>
-
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="mt-6 rounded-2xl bg-white/95 backdrop-blur border p-3 shadow-lg">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <div className="relative md:col-span-2">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
-                <Input placeholder="Search jobs, companies..." value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} className="pl-9 rounded-xl h-10" />
-              </div>
-              <Select value={locationFilter} onValueChange={setLocationFilter}><SelectTrigger className="rounded-xl"><SelectValue placeholder="Location" /></SelectTrigger><SelectContent>{["all", ...locations].map(l => <SelectItem key={l} value={l}>{l==="all"?"All locations":l}</SelectItem>)}</SelectContent></Select>
-              <Select value={typeFilter} onValueChange={setTypeFilter}><SelectTrigger className="rounded-xl"><SelectValue placeholder="Type" /></SelectTrigger><SelectContent>{["all", ...jobTypes].map(t => <SelectItem key={t} value={t}>{t==="all"?"All types":t}</SelectItem>)}</SelectContent></Select>
-            </div>
-            <LayoutGroup>
-              <div className="mt-3 flex flex-wrap gap-2 min-h-[28px]">
-                <AnimatePresence>
-                  {searchTerm && <motion.span layout initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} className="inline-flex items-center gap-1 rounded-full bg-zinc-900 text-white px-3 py-1 text-xs">“{searchTerm}” <button onClick={()=>setSearchTerm("")} className="ml-1 rounded-full bg-white/20 p-0.5"><XCircle className="w-3 h-3" /></button></motion.span>}
-                  {locationFilter!=="all" && <motion.span layout className="rounded-full bg-blue-50 text-blue-700 border px-3 py-1 text-xs">{locationFilter} <button onClick={()=>setLocationFilter("all")} className="ml-1">×</button></motion.span>}
-                  {typeFilter!=="all" && <motion.span layout className="rounded-full bg-violet-50 text-violet-700 border px-3 py-1 text-xs">{typeFilter} <button onClick={()=>setTypeFilter("all")} className="ml-1">×</button></motion.span>}
-                </AnimatePresence>
-                {(searchTerm || locationFilter!=="all" || typeFilter!=="all") && <button onClick={()=>{setSearchTerm("");setLocationFilter("all");setTypeFilter("all");}} className="text-xs text-zinc-500 hover:text-zinc-900">Clear all</button>}
-              </div>
-            </LayoutGroup>
-          </motion.div>
-        </div>
-      </section>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-4 text-sm text-zinc-600">Showing <span className="font-semibold text-zinc-900">{filtered.length}</span> jobs</div>
-        <div className="space-y-4">
-          <AnimatePresence mode="popLayout">
-            {filtered.map((job, i) => (
-              <motion.div key={job.id} layout initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.4, delay: i * 0.04, type: "spring", stiffness: 200, damping: 20 }}>
-                <Card className={`rounded-2xl overflow-hidden hover:shadow-md transition-shadow ${job.featured ? "ring-1 ring-violet-200" : ""}`}>
-                  {job.featured && <div className="h-1 bg-gradient-to-r from-violet-600 to-blue-600" />}
-                  <CardContent className="p-5 sm:p-6">
-                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                      <div className="flex-1">
-                        <h3 className="text-lg font-semibold tracking-tight">{job.title}</h3>
-                        <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-600">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-zinc-50 border px-2 py-1"><Building2 className="w-3 h-3" />{job.company}</span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-zinc-50 border px-2 py-1"><MapPin className="w-3 h-3" />{job.location}</span>
-                          <Badge variant="outline" className="rounded-full text-xs">{job.type}</Badge>
-                        </div>
-                        <p className="mt-3 text-sm text-zinc-600 line-clamp-2">{job.description}</p>
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {job.requirements.map(r => <Badge key={r} variant="secondary" className="rounded-full bg-zinc-100 text-xs">{r}</Badge>)}
-                        </div>
-                      </div>
-                      <div className="lg:text-right space-y-3 min-w-[160px]">
-                        <div className="text-lg font-semibold text-emerald-600 flex items-center lg:justify-end gap-1"><DollarSign className="w-4 h-4" />{job.salary}</div>
-                        <div className="flex gap-2 lg:justify-end"><Button size="sm" className="rounded-full">Apply</Button><Button size="sm" variant="outline" className="rounded-full">Save</Button></div>
-                        <div className="text-xs text-zinc-500 flex items-center lg:justify-end gap-3"><span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" />{job.posted}</span><span className="inline-flex items-center gap-1"><Users className="w-3 h-3" />{job.applicants} applicants</span></div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
+    <div className="min-h-screen bg-background">
+      <PageHeader
+        eyebrow="Careers"
+        title="Alumni Job Board"
+        description="Full-time positions, fellowships, and internships shared directly by graduates and recruiting partners."
+        action={
+          <Button asChild className="gap-2 rounded-md">
+            <Link href="/jobs/create">
+              <Plus className="h-4 w-4" /> Post a role
+            </Link>
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative w-full max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search title, company, location, or skill..."
+              className="pl-9 bg-background"
+              aria-label="Search jobs"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {jobTypes.map((type) => (
+              <Button
+                key={type}
+                size="sm"
+                variant={jobType === type ? "default" : "outline"}
+                onClick={() => setJobType(type)}
+                className="h-8 rounded-full px-3 text-xs"
+              >
+                {type === "ALL" ? "All roles" : JOB_TYPE_LABELS[type]}
+              </Button>
             ))}
-          </AnimatePresence>
-          {filtered.length===0 && <Card className="rounded-2xl p-8 text-center"><Briefcase className="w-8 h-8 mx-auto text-zinc-400 mb-2" /><p className="font-medium">No jobs found</p></Card>}
+          </div>
         </div>
+      </PageHeader>
+
+      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+        {isLoading ? (
+          <div className="space-y-4">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <Skeleton key={idx} className="h-40 rounded-xl" />
+            ))}
+          </div>
+        ) : jobs && jobs.length > 0 ? (
+          <div className="space-y-4">
+            {jobs.map((job) => (
+              <Card
+                key={job.id}
+                className={`transition-shadow hover:shadow-md ${job.featured ? "border-gold/60" : "border-border"}`}
+              >
+                <CardContent className="p-6">
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="secondary">{JOB_TYPE_LABELS[job.jobType] || job.jobType}</Badge>
+                        {job.featured && (
+                          <Badge className="bg-gold/15 text-foreground border border-gold/40 hover:bg-gold/20">
+                            Featured
+                          </Badge>
+                        )}
+                        <span className="text-xs text-muted-foreground">
+                          Posted {formatRelativeTime(job.createdAt)} by {job.postedBy.name}
+                          {job.postedBy.graduationYear ? ` ’${String(job.postedBy.graduationYear).slice(-2)}` : ""}
+                        </span>
+                      </div>
+
+                      <h2 className="mt-3 font-serif text-2xl font-medium text-foreground">
+                        {job.title}
+                      </h2>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground/90">
+                          <Briefcase className="h-3.5 w-3.5" /> {job.company}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5" /> {job.location}
+                        </span>
+                        {job.salaryRange && (
+                          <span className="inline-flex items-center gap-1 font-medium text-foreground/85 tabular-nums">
+                            <DollarSign className="h-3.5 w-3.5 text-gold" /> {job.salaryRange}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                        {job.description}
+                      </p>
+
+                      {job.skills.length > 0 && (
+                        <div className="mt-4 flex flex-wrap gap-1.5">
+                          {job.skills.map((skill) => (
+                            <Badge key={skill} variant="outline" className="text-[11px] font-normal">
+                              {skill}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-stretch">
+                      <Button
+                        onClick={() => handleApply(job.id)}
+                        disabled={job.hasApplied || busyKey === `apply-${job.id}`}
+                        variant={job.hasApplied ? "secondary" : "default"}
+                        className="gap-1.5"
+                      >
+                        {job.hasApplied ? (
+                          <>
+                            <CheckCircle2 className="h-4 w-4" /> Applied
+                          </>
+                        ) : (
+                          "Quick apply"
+                        )}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleSave(job.id)}
+                        disabled={busyKey === `save-${job.id}`}
+                        className="gap-1.5"
+                      >
+                        {job.isSaved ? (
+                          <>
+                            <BookmarkCheck className="h-4 w-4 text-gold" /> Saved
+                          </>
+                        ) : (
+                          <>
+                            <Bookmark className="h-4 w-4" /> Save
+                          </>
+                        )}
+                      </Button>
+                      <p className="hidden text-center text-[11px] text-muted-foreground tabular-nums sm:block">
+                        {job.applicationCount} {job.applicationCount === 1 ? "applicant" : "applicants"}
+                      </p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-border bg-card p-12 text-center">
+            <Briefcase className="mx-auto h-8 w-8 text-muted-foreground" />
+            <h3 className="mt-3 font-serif text-xl text-foreground">No open roles match your search</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Try clearing filters or posting a role from your team.</p>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,172 +1,154 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 
-interface User {
+export interface AuthUser {
   id: number;
   email: string;
   name: string;
-  role: string;
-  graduationYear?: number;
+  role: "ADMIN" | "USER";
+  accountType: "ALUMNI" | "STUDENT" | "RECRUITER";
+  graduationYear: number | null;
+  department: string | null;
+  currentJobTitle: string | null;
+  currentCompany: string | null;
+  location: string | null;
+  bio: string | null;
+  skills: string[];
+  linkedIn: string | null;
+  github: string | null;
+  website: string | null;
+  avatarUrl: string | null;
+  isMentor: boolean;
+  isVerified: boolean;
+  createdAt: string;
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  password: string;
+  accountType?: "ALUMNI" | "STUDENT" | "RECRUITER";
+  graduationYear?: number | null;
   department?: string;
   currentJobTitle?: string;
   currentCompany?: string;
+  location?: string;
+  isMentor?: boolean;
+}
+
+interface AuthResult {
+  ok: boolean;
+  error?: string;
+  user?: AuthUser;
 }
 
 interface AuthContextType {
-  user: User | null;
-  token: string | null;
+  user: AuthUser | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<boolean>;
-  register: (userData: any) => Promise<boolean>;
-  logout: () => void;
   isAuthenticated: boolean;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (input: RegisterInput) => Promise<AuthResult>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isHydrated, setIsHydrated] = useState(false);
 
-  // Initialize auth state from localStorage only on client
-  useEffect(() => {
-    setIsHydrated(true);
-    
-    if (typeof window !== 'undefined') {
-      const storedToken = localStorage.getItem('auth-token');
-      const storedUser = localStorage.getItem('auth-user');
-      
-      if (storedToken && storedUser) {
-        try {
-          setToken(storedToken);
-          setUser(JSON.parse(storedUser));
-        } catch (error) {
-          // Clear invalid data
-          localStorage.removeItem('auth-token');
-          localStorage.removeItem('auth-user');
-        }
+  const refreshUser = useCallback(async () => {
+    try {
+      const response = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
+      if (response.ok) {
+        const data = await response.json();
+        setUser(data.user ?? null);
+      } else {
+        setUser(null);
       }
+    } catch {
+      setUser(null);
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   }, []);
 
-  const login = async (email: string, password: string): Promise<boolean> => {
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
+
+  const login = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ email, password }),
       });
-
       const data = await response.json();
-
-      if (response.ok) {
-        setUser(data.user);
-        setToken(data.token);
-        
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('auth-token', data.token);
-          localStorage.setItem('auth-user', JSON.stringify(data.user));
-          
-          // Set cookie for middleware
-          document.cookie = `auth-token=${data.token}; path=/; max-age=${7 * 24 * 60 * 60}; samesite=strict`;
-        }
-        
-        return true;
-      } else {
-        throw new Error(data.error || 'Login failed');
+      if (!response.ok) {
+        return { ok: false, error: data.error || "Invalid email or password" };
       }
-    } catch (error) {
-      console.error('Login error:', error);
-      return false;
+      setUser(data.user);
+      return { ok: true, user: data.user };
+    } catch {
+      return { ok: false, error: "Unable to reach the server. Please try again." };
     }
-  };
+  }, []);
 
-  const register = async (userData: any): Promise<boolean> => {
+  const register = useCallback(async (input: RegisterInput): Promise<AuthResult> => {
     try {
-      const response = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(userData),
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(input),
       });
-
       const data = await response.json();
-
-      if (response.ok) {
-        setUser(data.user);
-        setToken(data.token);
-        
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('auth-token', data.token);
-          localStorage.setItem('auth-user', JSON.stringify(data.user));
-          
-          // Set cookie for middleware
-          document.cookie = `auth-token=${data.token}; path=/; max-age=${7 * 24 * 60 * 60}; samesite=strict`;
-        }
-        
-        return true;
-      } else {
-        throw new Error(data.error || 'Registration failed');
+      if (!response.ok) {
+        return { ok: false, error: data.error || "Registration failed" };
       }
-    } catch (error) {
-      console.error('Registration error:', error);
-      return false;
+      setUser(data.user);
+      return { ok: true, user: data.user };
+    } catch {
+      return { ok: false, error: "Unable to reach the server. Please try again." };
     }
-  };
+  }, []);
 
-  const logout = () => {
-    setUser(null);
-    setToken(null);
-    
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('auth-token');
-      localStorage.removeItem('auth-user');
-      
-      // Clear cookie
-      document.cookie = 'auth-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-      
-      // Redirect to login
-      window.location.href = '/auth/login';
+  const logout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } finally {
+      setUser(null);
+      window.location.href = "/auth/login";
     }
-  };
-
-  const value = {
-    user,
-    token,
-    isLoading: !isHydrated || isLoading,
-    login,
-    register,
-    logout,
-    isAuthenticated: isHydrated && !!user && !!token,
-  };
+  }, []);
 
   return (
-    <AuthContext.Provider value={value}>
-      {!isHydrated ? (
-        <div suppressHydrationWarning>
-          {children}
-        </div>
-      ) : (
-        children
-      )}
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        isAuthenticated: !!user,
+        login,
+        register,
+        logout,
+        refreshUser,
+      }}
+    >
+      {children}
     </AuthContext.Provider>
   );
 }
 
-function useAuth() {
+export function useAuth() {
   const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+  if (!context) {
+    throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
 }
 
-export { AuthProvider, useAuth };
-export type { User, AuthContextType };
+export type { AuthUser as User, AuthContextType };

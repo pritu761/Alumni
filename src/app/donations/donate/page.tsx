@@ -1,380 +1,221 @@
 "use client";
 
 import { useState, useEffect, Suspense } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import useSWR from "swr";
+import { toast } from "sonner";
+import { ArrowLeft, HeartHandshake } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { toast } from "sonner";
-import { Heart, GraduationCap, Building, Users, Trophy, BookOpen } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PageHeader } from "@/components/PageHeader";
+import { RouteGuard } from "@/components/RouteGuard";
 import { useAuth } from "@/lib/auth-context";
-import { motion, AnimatePresence } from "framer-motion";
+import { apiFetcher } from "@/lib/fetcher";
+import { formatCurrency } from "@/lib/format";
 
-const donationCauses = [
-  {
-    id: "Scholarship Fund",
-    title: "Scholarship Fund",
-    description: "Support deserving students with financial assistance for their education",
-    icon: GraduationCap,
-    color: "bg-blue-500"
-  },
-  {
-    id: "Infrastructure Development",
-    title: "Infrastructure Development",
-    description: "Help improve campus facilities and learning environments",
-    icon: Building,
-    color: "bg-green-500"
-  },
-  {
-    id: "Student Activities",
-    title: "Student Activities",
-    description: "Fund extracurricular activities, clubs, and student events",
-    icon: Users,
-    color: "bg-purple-500"
-  },
-  {
-    id: "Sports & Athletics",
-    title: "Sports & Athletics",
-    description: "Support sports teams, equipment, and athletic programs",
-    icon: Trophy,
-    color: "bg-orange-500"
-  },
-  {
-    id: "Library & Research",
-    title: "Library & Research",
-    description: "Enhance library resources and support research initiatives",
-    icon: BookOpen,
-    color: "bg-indigo-500"
-  },
-  {
-    id: "Emergency Fund",
-    title: "Emergency Fund",
-    description: "Provide immediate assistance to students and alumni in need",
-    icon: Heart,
-    color: "bg-red-500"
-  }
-];
+interface CampaignOption {
+  id: number;
+  title: string;
+  goalAmount: number;
+  raisedAmount: number;
+}
 
-const suggestedAmounts = [500, 1000, 2500, 5000, 10000, 25000];
+const PRESET_AMOUNTS = [25, 50, 100, 250, 500, 1000];
 
-function DonateForm() {
+function DonateFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
-  const [selectedCause, setSelectedCause] = useState("");
-  const [customAmount, setCustomAmount] = useState("");
-  const [selectedAmount, setSelectedAmount] = useState<number | null>(null);
-  const [formData, setFormData] = useState({
+  const { user } = useAuth();
+  const { data } = useSWR<{ campaigns: CampaignOption[] }>("/api/campaigns", apiFetcher);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [form, setForm] = useState({
+    campaignId: "",
+    amount: "100",
     donorName: "",
-    email: "",
-    phone: "",
+    donorEmail: "",
+    message: "",
     isAnonymous: false,
-    message: ""
   });
 
   useEffect(() => {
-    const cause = searchParams.get('cause');
-    if (cause) {
-      setSelectedCause(cause);
-    }
-  }, [searchParams]);
-
-  // Show loading while authentication state is being determined
-  if (authLoading) {
-    return (
-      <div className="container mx-auto py-8 px-4">
-        <div className="max-w-2xl mx-auto text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto"></div>
-          <p className="mt-2 text-gray-600">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Redirect if not authenticated after loading is complete
-  if (!authLoading && !isAuthenticated) {
-    router.push('/auth/login?redirect=/donations/donate');
-    return null;
-  }
+    const campaignId = searchParams.get("campaignId");
+    const amount = searchParams.get("amount");
+    setForm((prev) => ({
+      ...prev,
+      campaignId: campaignId || prev.campaignId,
+      amount: amount || prev.amount,
+      donorName: prev.donorName || user?.name || "",
+      donorEmail: prev.donorEmail || user?.email || "",
+    }));
+  }, [searchParams, user]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-
-    const amount = selectedAmount || parseFloat(customAmount);
-    if (!amount || amount <= 0) {
+    const numericAmount = Number.parseFloat(form.amount);
+    if (Number.isNaN(numericAmount) || numericAmount <= 0) {
       toast.error("Please enter a valid donation amount");
-      setIsLoading(false);
       return;
     }
 
+    setSubmitting(true);
     try {
-      const submitData = {
-        ...formData,
-        amount,
-        cause: selectedCause,
-        isAnonymous: formData.isAnonymous,
-        donatedBy: user?.id // Use authenticated user's ID
-      };
-
-      // Get token from cookie
-      const getCookie = (name: string) => {
-        const value = `; ${document.cookie}`;
-        const parts = value.split(`; ${name}=`);
-        if (parts.length === 2) return parts.pop()?.split(';').shift();
-        return null;
-      };
-
-      const token = getCookie('auth-token');
-      
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const response = await fetch('/api/donations', {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: JSON.stringify(submitData),
+      const response = await fetch("/api/donations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          campaignId: form.campaignId && form.campaignId !== "general" ? Number.parseInt(form.campaignId, 10) : null,
+          amount: numericAmount,
+          currency: "USD",
+          donorName: form.donorName,
+          donorEmail: form.donorEmail,
+          message: form.message,
+          isAnonymous: form.isAnonymous,
+        }),
       });
-
-      if (response.ok) {
-        toast.success("Thank you for your donation! Redirecting to payment...");
-        // In a real app, redirect to payment gateway
-        setTimeout(() => {
-          router.push('/donations?success=true');
-        }, 2000);
-      } else {
-        const error = await response.json();
-        toast.error(error.error || "Failed to process donation");
+      const result = await response.json();
+      if (!response.ok) {
+        toast.error(result.error || "Unable to complete gift");
+        return;
       }
-    } catch (error) {
-      toast.error("An error occurred. Please try again.");
+      toast.success(`Thank you for your gift of ${formatCurrency(numericAmount)}`);
+      router.push("/donations");
+    } catch {
+      toast.error("Unable to reach server");
     } finally {
-      setIsLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const value = e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value;
-    setFormData({
-      ...formData,
-      [e.target.name]: value
-    });
-  };
-
-  const handleAmountSelect = (amount: number) => {
-    setSelectedAmount(amount);
-    setCustomAmount("");
-  };
-
-  const handleCustomAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setCustomAmount(e.target.value);
-    setSelectedAmount(null);
-  };
-
-  const currentCause = donationCauses.find(cause => cause.id === selectedCause);
-
   return (
-    <div className="min-h-screen bg-[#FCFCF9]">
-      <div className="relative overflow-hidden border-b bg-white">
-        <motion.div animate={{ scale: [1, 1.15, 1] }} transition={{ duration: 1.8, repeat: Infinity }} className="absolute right-12 top-6 w-12 h-12 rounded-full bg-pink-500/10 grid place-items-center hidden sm:flex"><Heart className="w-6 h-6 text-pink-600" /></motion.div>
-        <div className="max-w-4xl mx-auto px-4 py-6">
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-center">
-            <h1 className="text-3xl font-semibold tracking-tight">Make a donation — heart beats</h1>
-            <p className="text-sm text-zinc-600">Amounts pop, causes flip on select, confetti on submit.</p>
-          </motion.div>
-        </div>
-      </div>
-      <div className="container mx-auto py-8 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen bg-background">
+      <PageHeader
+        eyebrow="Giving"
+        title="Make a gift"
+        description="Choose a campus fund and submit your contribution securely in USD."
+        action={
+          <Button variant="outline" asChild className="gap-2">
+            <Link href="/donations">
+              <ArrowLeft className="h-4 w-4" /> Back to campaigns
+            </Link>
+          </Button>
+        }
+      />
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Donation Causes */}
-          <div className="lg:col-span-1">
-            <Card>
-              <CardHeader>
-                <CardTitle>Select a Cause</CardTitle>
-                <CardDescription>Choose what you'd like to support</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {donationCauses.map((cause) => {
-                    const IconComponent = cause.icon;
-                    return (
-                      <div
-                        key={cause.id}
-                        className={`p-3 rounded-lg border cursor-pointer transition-all ${
-                          selectedCause === cause.id
-                            ? 'border-blue-500 bg-blue-50'
-                            : 'border-gray-200 hover:border-gray-300'
-                        }`}
-                        onClick={() => setSelectedCause(cause.id)}
-                      >
-                        <div className="flex items-start space-x-3">
-                          <div className={`p-2 rounded-md ${cause.color} text-white`}>
-                            <IconComponent className="h-4 w-4" />
-                          </div>
-                          <div className="flex-1">
-                            <h4 className="font-medium text-sm">{cause.title}</h4>
-                            <p className="text-xs text-gray-600 mt-1">{cause.description}</p>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+      <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6 lg:px-8">
+        <Card>
+          <CardHeader>
+            <CardTitle className="font-serif text-xl font-medium">Contribution details</CardTitle>
+            <CardDescription>Gifts update campaign progress immediately.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="campaignId">Designation</Label>
+                <Select
+                  value={form.campaignId || "general"}
+                  onValueChange={(v) => setForm({ ...form, campaignId: v })}
+                >
+                  <SelectTrigger id="campaignId">
+                    <SelectValue placeholder="Choose a fund" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="general">General Alumni Support Fund</SelectItem>
+                    {data?.campaigns.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Select amount (USD)</Label>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {PRESET_AMOUNTS.map((amt) => (
+                    <Button
+                      key={amt}
+                      type="button"
+                      size="sm"
+                      variant={Number(form.amount) === amt ? "default" : "outline"}
+                      onClick={() => setForm({ ...form, amount: String(amt) })}
+                      className="tabular-nums"
+                    >
+                      ${amt}
+                    </Button>
+                  ))}
                 </div>
-              </CardContent>
-            </Card>
-          </div>
+                <Input
+                  id="amount"
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  required
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  placeholder="Custom amount"
+                  aria-label="Custom donation amount in USD"
+                />
+              </div>
 
-          {/* Donation Form */}
-          <div className="lg:col-span-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Donation Details</CardTitle>
-                {currentCause && (
-                  <div className="flex items-center space-x-2">
-                    <Badge variant="secondary">{currentCause.title}</Badge>
-                  </div>
-                )}
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleSubmit} className="space-y-6">
-                  {/* Amount Selection */}
-                  <div className="space-y-4">
-                    <Label>Donation Amount (₹)</Label>
-                    <div className="grid grid-cols-3 gap-3">
-                      {suggestedAmounts.map((amount) => (
-                        <Button
-                          key={amount}
-                          type="button"
-                          variant={selectedAmount === amount ? "default" : "outline"}
-                          onClick={() => handleAmountSelect(amount)}
-                          className="h-12"
-                        >
-                          ₹{amount.toLocaleString()}
-                        </Button>
-                      ))}
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="customAmount">Custom Amount</Label>
-                      <Input
-                        id="customAmount"
-                        type="number"
-                        value={customAmount}
-                        onChange={handleCustomAmountChange}
-                        placeholder="Enter custom amount"
-                        min="1"
-                      />
-                    </div>
-                  </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="donorName">Your name</Label>
+                  <Input
+                    id="donorName"
+                    value={form.donorName}
+                    onChange={(e) => setForm({ ...form, donorName: e.target.value })}
+                    disabled={form.isAnonymous}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="donorEmail">Receipt email</Label>
+                  <Input
+                    id="donorEmail"
+                    type="email"
+                    value={form.donorEmail}
+                    onChange={(e) => setForm({ ...form, donorEmail: e.target.value })}
+                  />
+                </div>
+              </div>
 
-                  {/* Donor Information */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="donorName">Full Name</Label>
-                      <Input
-                        id="donorName"
-                        name="donorName"
-                        type="text"
-                        value={formData.donorName}
-                        onChange={handleChange}
-                        placeholder="Your full name"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="email">Email Address</Label>
-                      <Input
-                        id="email"
-                        name="email"
-                        type="email"
-                        value={formData.email}
-                        onChange={handleChange}
-                        placeholder="your.email@example.com"
-                        required
-                      />
-                    </div>
-                  </div>
+              <div className="flex items-center gap-2.5">
+                <Checkbox
+                  id="isAnonymous"
+                  checked={form.isAnonymous}
+                  onCheckedChange={(c) => setForm({ ...form, isAnonymous: c === true })}
+                />
+                <Label htmlFor="isAnonymous" className="cursor-pointer">
+                  List this contribution anonymously on the public donor feed
+                </Label>
+              </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="phone">Phone Number</Label>
-                    <Input
-                      id="phone"
-                      name="phone"
-                      type="tel"
-                      value={formData.phone}
-                      onChange={handleChange}
-                      placeholder="+91 9876543210"
-                    />
-                  </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="message">Note or dedication (optional)</Label>
+                <Textarea
+                  id="message"
+                  rows={3}
+                  placeholder="Share why this initiative matters to you..."
+                  value={form.message}
+                  onChange={(e) => setForm({ ...form, message: e.target.value })}
+                />
+              </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="message">Message (Optional)</Label>
-                    <textarea
-                      id="message"
-                      name="message"
-                      value={formData.message}
-                      onChange={handleChange}
-                      placeholder="Leave a message with your donation..."
-                      rows={3}
-                      className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    />
-                  </div>
-
-                  <div className="flex items-center space-x-2">
-                    <input
-                      type="checkbox"
-                      id="isAnonymous"
-                      name="isAnonymous"
-                      checked={formData.isAnonymous}
-                      onChange={handleChange}
-                      className="h-4 w-4 rounded border-gray-300"
-                    />
-                    <Label htmlFor="isAnonymous" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                      Make this donation anonymous
-                    </Label>
-                  </div>
-
-                  <div className="bg-yellow-50 p-4 rounded-lg">
-                    <h4 className="font-medium text-yellow-900 mb-2">Tax Benefits</h4>
-                    <p className="text-sm text-yellow-800">
-                      Your donation is eligible for tax deduction under Section 80G of the Income Tax Act. 
-                      You will receive a tax receipt after successful payment.
-                    </p>
-                  </div>
-
-                  <div className="flex space-x-4 pt-4">
-                    <Button 
-                      type="submit" 
-                      disabled={isLoading || !selectedCause || (!selectedAmount && !customAmount)} 
-                      className="flex-1"
-                    >
-                      {isLoading ? "Processing..." : `Donate ₹${selectedAmount?.toLocaleString() || customAmount || '0'}`}
-                    </Button>
-                    <Button 
-                      type="button" 
-                      variant="outline" 
-                      onClick={() => router.push('/donations')}
-                      className="flex-1"
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </div>
+              <Button type="submit" disabled={submitting} className="w-full gap-2">
+                <HeartHandshake className="h-4 w-4" />
+                {submitting ? "Processing..." : `Complete gift of ${formatCurrency(Number(form.amount) || 0)}`}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
@@ -382,8 +223,10 @@ function DonateForm() {
 
 export default function DonatePage() {
   return (
-    <Suspense fallback={<div>Loading donation form...</div>}>
-      <DonateForm />
-    </Suspense>
+    <RouteGuard>
+      <Suspense fallback={<div className="min-h-[40vh]" />}>
+        <DonateFormInner />
+      </Suspense>
+    </RouteGuard>
   );
 }

@@ -1,200 +1,137 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { PrismaClient, Prisma } from '@prisma/client';
-import { verifyJWT } from '@/lib/jwt';
-import { sendEmail } from '@/lib/email';
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth";
+import { createDonationSchema } from "@/lib/validators";
+import { sendEmail } from "@/lib/email";
+import type { Prisma } from "@prisma/client";
 
-const prisma = new PrismaClient();
-
-// GET: List donations
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
-    const status = searchParams.get('status');
-    const limit = parseInt(searchParams.get('limit') || '50');
-    const offset = parseInt(searchParams.get('offset') || '0');
+    const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("limit") || "50", 10) || 50));
+    const offset = Math.max(0, Number.parseInt(searchParams.get("offset") || "0", 10) || 0);
+    const status = searchParams.get("status");
 
     const where: Prisma.DonationWhereInput = {};
-
-    if (userId) {
-      where.userId = parseInt(userId);
+    if (status && ["PENDING", "COMPLETED", "FAILED", "REFUNDED"].includes(status)) {
+      where.status = status as Prisma.EnumPaymentStatusFilter["equals"];
     }
 
-    if (status) {
-      where.status = status as any;
-    }
-
-    // Check if there are any donations first
-    const totalCount = await prisma.donation.count({ where });
-    
-    if (totalCount === 0) {
-      return NextResponse.json({ donations: [], total: 0 });
-    }
-
-    const donations = await prisma.donation.findMany({
-      where,
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      },
-      orderBy: {
-        createdAt: 'desc'
-      },
-      take: limit,
-      skip: offset,
-    });
+    const [donations, total, aggregate] = await Promise.all([
+      prisma.donation.findMany({
+        where,
+        include: {
+          user: { select: { id: true, name: true, graduationYear: true } },
+          campaign: { select: { id: true, title: true, slug: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        skip: offset,
+      }),
+      prisma.donation.count({ where }),
+      prisma.donation.aggregate({
+        where: { status: "COMPLETED" },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+    ]);
 
     return NextResponse.json({
-      donations,
-      total: totalCount,
+      donations: donations.map((d) => ({
+        id: d.id,
+        amount: d.amount,
+        currency: d.currency,
+        purpose: d.purpose || d.campaign?.title || "General Support",
+        message: d.message,
+        isAnonymous: d.isAnonymous,
+        status: d.status,
+        createdAt: d.createdAt.toISOString(),
+        donorDisplayName: d.isAnonymous ? "Anonymous Supporter" : d.donorName || d.user.name,
+        graduationYear: d.isAnonymous ? null : d.user.graduationYear,
+        campaign: d.campaign,
+      })),
+      total,
       limit,
-      offset
+      offset,
+      stats: {
+        totalRaised: aggregate._sum.amount ?? 0,
+        completedCount: aggregate._count._all,
+      },
     });
   } catch (error) {
-    console.error('Error fetching donations:', error);
-    return NextResponse.json({ donations: [], total: 0 });
-  } finally {
-    await prisma.$disconnect();
+    console.error("Error fetching donations:", error);
+    return NextResponse.json({ error: "Failed to load donations" }, { status: 500 });
   }
 }
 
-// POST: Create a donation
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
+  const auth = await requireAuth(request);
+  if ("response" in auth) return auth.response;
+
   try {
-    // Verify authentication
-    const token = request.cookies.get('auth-token')?.value ||
-                  request.headers.get('Authorization')?.replace('Bearer ', '');
-
-    if (!token) {
-      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    const body = await request.json().catch(() => null);
+    const parsed = createDonationSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid donation details" },
+        { status: 400 }
+      );
     }
 
-    const decoded = await verifyJWT(token);
-    if (!decoded) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const { 
-      amount, 
-      currency = 'INR', 
-      purpose,
-      donorName,
-      email,
-      phone,
-      message,
-      isAnonymous = false 
-    } = body;
-
-    if (!amount || amount <= 0) {
-      return NextResponse.json({ error: 'Valid amount is required' }, { status: 400 });
-    }
-
-    // Create donation record
-    const donation = await prisma.donation.create({
-      data: {
-        userId: decoded.userId,
-        amount: parseFloat(amount),
-        currency,
-        purpose: purpose || 'General Support',
-        status: 'PENDING',
-        paymentId: null, // Will be updated after payment confirmation
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
+    const data = parsed.data;
+    const result = await prisma.$transaction(async (tx) => {
+      let campaignTitle: string | null = null;
+      if (data.campaignId) {
+        const campaign = await tx.campaign.findUnique({ where: { id: data.campaignId } });
+        if (!campaign) {
+          throw new Error("CAMPAIGN_NOT_FOUND");
         }
-      }
-    });
-
-    // Send initial confirmation email
-    if (email && !isAnonymous) {
-      try {
-        await sendEmail({
-          to: email,
-          template: 'donation-confirmation',
-          data: {
-            donorName: donorName || donation.user.name,
-            amount: amount,
-            cause: purpose || 'General Support',
-            transactionId: donation.id.toString(),
-            date: new Date().toLocaleDateString(),
-          },
+        campaignTitle = campaign.title;
+        await tx.campaign.update({
+          where: { id: campaign.id },
+          data: { raisedAmount: { increment: data.amount } },
         });
-      } catch (emailError) {
-        console.error('Failed to send confirmation email:', emailError);
-        // Don't fail the donation creation if email fails
       }
-    }
 
-    return NextResponse.json({
-      id: donation.id,
-      amount: donation.amount,
-      currency: donation.currency,
-      purpose: donation.purpose,
-      status: donation.status,
-      createdAt: donation.createdAt,
-      user: donation.user,
+      return tx.donation.create({
+        data: {
+          userId: auth.session.userId,
+          campaignId: data.campaignId ?? null,
+          amount: data.amount,
+          currency: data.currency,
+          purpose: data.purpose || campaignTitle || "General Support",
+          donorName: data.isAnonymous ? null : data.donorName || auth.session.name,
+          donorEmail: data.donorEmail || auth.session.email,
+          message: data.message || null,
+          isAnonymous: data.isAnonymous,
+          status: "COMPLETED",
+          paymentId: `pledge_${Date.now().toString(36)}`,
+        },
+        include: { campaign: { select: { id: true, title: true } } },
+      });
     });
 
-  } catch (error) {
-    console.error('Error creating donation:', error);
-    return NextResponse.json(
-      { error: 'Failed to create donation' },
-      { status: 500 }
-    );
-  } finally {
-    await prisma.$disconnect();
-  }
-}
-
-// PUT: Update donation status (typically called by payment webhooks)
-export async function PUT(request: NextRequest) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const donationId = searchParams.get('id');
-    
-    if (!donationId) {
-      return NextResponse.json({ error: 'Donation ID required' }, { status: 400 });
+    if (data.donorEmail && !data.isAnonymous) {
+      sendEmail({
+        to: data.donorEmail,
+        template: "donation-confirmation",
+        data: {
+          donorName: data.donorName || auth.session.name,
+          amount: data.amount.toFixed(2),
+          currency: data.currency,
+          cause: result.purpose,
+          transactionId: result.paymentId || String(result.id),
+          date: new Date().toLocaleDateString("en-US"),
+        },
+      }).catch(() => {});
     }
 
-    const { status, paymentId, paymentIntentId } = await request.json();
-
-    const updatedDonation = await prisma.donation.update({
-      where: { id: parseInt(donationId) },
-      data: {
-        status: status || 'COMPLETED',
-        paymentId: paymentId || paymentIntentId,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      }
-    });
-
-    return NextResponse.json(updatedDonation);
-
+    return NextResponse.json(result, { status: 201 });
   } catch (error) {
-    console.error('Error updating donation:', error);
-    return NextResponse.json(
-      { error: 'Failed to update donation' },
-      { status: 500 }
-    );
-  } finally {
-    await prisma.$disconnect();
+    if (error instanceof Error && error.message === "CAMPAIGN_NOT_FOUND") {
+      return NextResponse.json({ error: "Selected campaign was not found" }, { status: 404 });
+    }
+    console.error("Error creating donation:", error);
+    return NextResponse.json({ error: "Failed to record donation" }, { status: 500 });
   }
 }

@@ -1,221 +1,198 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, Suspense } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import useSWR from "swr";
+import { toast } from "sonner";
+import { ArrowLeft, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { toast } from "sonner";
-import { useAuth } from "@/lib/auth-context";
+import { PageHeader } from "@/components/PageHeader";
+import { RouteGuard } from "@/components/RouteGuard";
+import { apiFetcher } from "@/lib/fetcher";
 
-export default function MentorshipRequestPage() {
+interface MentorOption {
+  id: number;
+  name: string;
+  currentJobTitle: string | null;
+  currentCompany: string | null;
+}
+
+function MentorshipRequestInner() {
   const router = useRouter();
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
-  const [formData, setFormData] = useState({
+  const searchParams = useSearchParams();
+  const { data } = useSWR<{ mentors: MentorOption[] }>("/api/mentorship?view=mentors", apiFetcher);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [form, setForm] = useState({
     mentorId: "",
-    message: "",
-    area: "",
+    subject: "",
+    area: "Career Guidance",
+    timeline: "3 months",
     goals: "",
-    timeline: ""
+    message: "",
   });
 
-  // Redirect if not authenticated — use effect to avoid SSR issues (Next 16 prerender)
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push('/auth/login?redirect=/mentorship/request');
+    const preselected = searchParams.get("mentorId");
+    if (preselected) {
+      setForm((prev) => ({ ...prev, mentorId: preselected }));
     }
-  }, [authLoading, isAuthenticated, router]);
-
-  if (authLoading) {
-    return (
-      <div className="container mx-auto py-16 px-4 flex justify-center">
-        <div className="h-8 w-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
-      </div>
-    );
-  }
-  if (!isAuthenticated) return null;
+  }, [searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-
+    if (!form.mentorId) {
+      toast.error("Please select a mentor");
+      return;
+    }
+    setSubmitting(true);
     try {
-      const submitData = {
-        ...formData,
-        mentorId: parseInt(formData.mentorId),
-        requestedBy: user?.id // Use authenticated user's ID
-      };
-
-      // Get token from cookie
-      const getCookie = (name: string) => {
-        const value = `; ${document.cookie}`;
-        const parts = value.split(`; ${name}=`);
-        if (parts.length === 2) return parts.pop()?.split(';').shift();
-        return null;
-      };
-
-      const token = getCookie('auth-token');
-      
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const response = await fetch('/api/mentorship', {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: JSON.stringify(submitData),
+      const response = await fetch("/api/mentorship", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          mentorId: Number.parseInt(form.mentorId, 10),
+          subject: form.subject,
+          area: form.area,
+          timeline: form.timeline,
+          goals: form.goals,
+          message: form.message,
+        }),
       });
-
-      if (response.ok) {
-        toast.success("Mentorship request sent successfully!");
-        router.push('/mentorship');
-      } else {
-        const error = await response.json();
-        toast.error(error.error || "Failed to send mentorship request");
+      const result = await response.json();
+      if (!response.ok) {
+        toast.error(result.error || "Unable to send request");
+        return;
       }
-    } catch (error) {
-      toast.error("An error occurred. Please try again.");
+      toast.success("Mentorship request sent");
+      router.push("/mentorship");
+    } catch {
+      toast.error("Unable to reach server");
     } finally {
-      setIsLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const value = e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value;
-    setFormData({
-      ...formData,
-      [e.target.name]: value
-    });
-  };
-
-  const handleSelectChange = (name: string, value: string) => {
-    setFormData({
-      ...formData,
-      [name]: value
-    });
-  };
-
-
-
   return (
-    <div className="container mx-auto py-8 px-4">
-      <div className="max-w-2xl mx-auto">
+    <div className="min-h-screen bg-background">
+      <PageHeader
+        eyebrow="Mentorship"
+        title="Request an introduction"
+        description="Write a thoughtful note introducing yourself and sharing what you hope to learn."
+        action={
+          <Button variant="outline" asChild className="gap-2">
+            <Link href="/mentorship">
+              <ArrowLeft className="h-4 w-4" /> Back to mentors
+            </Link>
+          </Button>
+        }
+      />
+
+      <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6 lg:px-8">
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl">Request Mentorship</CardTitle>
-            <CardDescription>
-              Connect with experienced alumni for career guidance and professional development
-            </CardDescription>
+            <CardTitle className="font-serif text-xl font-medium">Your request</CardTitle>
+            <CardDescription>Select a mentor from the live community roster below.</CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="mentorId">Select Mentor</Label>
-                <Select onValueChange={(value) => handleSelectChange("mentorId", value)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choose a mentor" />
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="mentorId">Mentor</Label>
+                <Select value={form.mentorId} onValueChange={(v) => setForm({ ...form, mentorId: v })}>
+                  <SelectTrigger id="mentorId">
+                    <SelectValue placeholder="Choose a mentor..." />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">John Doe - Software Engineering</SelectItem>
-                    <SelectItem value="2">Jane Smith - Product Management</SelectItem>
-                    <SelectItem value="3">Mike Johnson - Data Science</SelectItem>
-                    <SelectItem value="4">Sarah Wilson - Marketing</SelectItem>
-                    <SelectItem value="5">David Brown - Finance</SelectItem>
+                    {data?.mentors.map((mentor) => (
+                      <SelectItem key={mentor.id} value={String(mentor.id)}>
+                        {mentor.name}
+                        {mentor.currentCompany ? ` — ${mentor.currentCompany}` : ""}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="area">Mentorship Area</Label>
-                <Select onValueChange={(value) => handleSelectChange("area", value)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select mentorship area" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Career Development">Career Development</SelectItem>
-                    <SelectItem value="Technical Skills">Technical Skills</SelectItem>
-                    <SelectItem value="Leadership">Leadership</SelectItem>
-                    <SelectItem value="Entrepreneurship">Entrepreneurship</SelectItem>
-                    <SelectItem value="Industry Transition">Industry Transition</SelectItem>
-                    <SelectItem value="Work-Life Balance">Work-Life Balance</SelectItem>
-                    <SelectItem value="Networking">Networking</SelectItem>
-                  </SelectContent>
-                </Select>
+              <div className="space-y-1.5">
+                <Label htmlFor="subject">Subject</Label>
+                <Input
+                  id="subject"
+                  required
+                  placeholder="e.g. Transitioning into product design"
+                  value={form.subject}
+                  onChange={(e) => setForm({ ...form, subject: e.target.value })}
+                />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="goals">Your Goals</Label>
-                <textarea
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="area">Focus area</Label>
+                  <Select value={form.area} onValueChange={(v) => setForm({ ...form, area: v })}>
+                    <SelectTrigger id="area">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Career Guidance">Career Guidance</SelectItem>
+                      <SelectItem value="Software Engineering">Software Engineering</SelectItem>
+                      <SelectItem value="Product & Design">Product & Design</SelectItem>
+                      <SelectItem value="Hardware & Startups">Hardware & Startups</SelectItem>
+                      <SelectItem value="Graduate School & Research">Graduate School & Research</SelectItem>
+                      <SelectItem value="Finance & Investing">Finance & Investing</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="timeline">Preferred cadence</Label>
+                  <Select value={form.timeline} onValueChange={(v) => setForm({ ...form, timeline: v })}>
+                    <SelectTrigger id="timeline">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Single conversation">Single conversation</SelectItem>
+                      <SelectItem value="3 months">3 months</SelectItem>
+                      <SelectItem value="One semester">One semester</SelectItem>
+                      <SelectItem value="Ongoing">Ongoing</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="goals">Goals (optional)</Label>
+                <Input
                   id="goals"
-                  name="goals"
-                  value={formData.goals}
-                  onChange={handleChange}
-                  placeholder="What do you hope to achieve through this mentorship? Be specific about your goals..."
-                  rows={3}
-                  className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  required
+                  placeholder="What would make this mentorship helpful?"
+                  value={form.goals}
+                  onChange={(e) => setForm({ ...form, goals: e.target.value })}
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="timeline">Expected Timeline</Label>
-                <Select onValueChange={(value) => handleSelectChange("timeline", value)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="How long do you need mentorship?" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1-3 months">1-3 months</SelectItem>
-                    <SelectItem value="3-6 months">3-6 months</SelectItem>
-                    <SelectItem value="6-12 months">6-12 months</SelectItem>
-                    <SelectItem value="1+ years">1+ years</SelectItem>
-                    <SelectItem value="Ongoing">Ongoing</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="message">Personal Message</Label>
-                <textarea
+              <div className="space-y-1.5">
+                <Label htmlFor="message">Message</Label>
+                <Textarea
                   id="message"
-                  name="message"
-                  value={formData.message}
-                  onChange={handleChange}
-                  placeholder="Introduce yourself and explain why you'd like this person as your mentor..."
-                  rows={4}
-                  className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   required
+                  rows={5}
+                  placeholder="Introduce your background, current projects, and specific questions..."
+                  value={form.message}
+                  onChange={(e) => setForm({ ...form, message: e.target.value })}
                 />
               </div>
 
-              <div className="bg-blue-50 p-4 rounded-lg">
-                <h4 className="font-medium text-blue-900 mb-2">Mentorship Guidelines</h4>
-                <ul className="text-sm text-blue-800 space-y-1">
-                  <li>• Be respectful of your mentor's time and schedule</li>
-                  <li>• Come prepared with specific questions and goals</li>
-                  <li>• Follow through on commitments and action items</li>
-                  <li>• Provide updates on your progress regularly</li>
-                </ul>
-              </div>
-
-              <div className="flex space-x-4 pt-4">
-                <Button type="submit" disabled={isLoading} className="flex-1">
-                  {isLoading ? "Sending Request..." : "Send Mentorship Request"}
+              <div className="flex justify-end gap-3 pt-2">
+                <Button type="button" variant="outline" asChild>
+                  <Link href="/mentorship">Cancel</Link>
                 </Button>
-                <Button 
-                  type="button" 
-                  variant="outline" 
-                  onClick={() => router.push('/mentorship')}
-                  className="flex-1"
-                >
-                  Cancel
+                <Button type="submit" disabled={submitting} className="gap-2">
+                  <Send className="h-4 w-4" />
+                  {submitting ? "Sending..." : "Send request"}
                 </Button>
               </div>
             </form>
@@ -223,5 +200,15 @@ export default function MentorshipRequestPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+export default function MentorshipRequestPage() {
+  return (
+    <RouteGuard>
+      <Suspense fallback={<div className="min-h-[40vh]" />}>
+        <MentorshipRequestInner />
+      </Suspense>
+    </RouteGuard>
   );
 }

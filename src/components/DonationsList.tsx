@@ -1,71 +1,91 @@
 "use client";
 
 import useSWR from "swr";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { HeartHandshake } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { DollarSign, Clock, Heart } from "lucide-react";
-import { authenticatedFetcher } from "@/lib/fetcher";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiFetcher } from "@/lib/fetcher";
+import { formatCurrency, formatRelativeTime } from "@/lib/format";
 
-export default function DonationsList() {
-  const { data: donations, error, isLoading } = useSWR('/api/donations', authenticatedFetcher);
+interface DonationRecord {
+  id: number;
+  amount: number;
+  currency: string;
+  purpose: string;
+  message: string | null;
+  isAnonymous: boolean;
+  status: string;
+  createdAt: string;
+  donorDisplayName: string;
+  graduationYear: number | null;
+}
 
-  if (error) return <div className="text-center text-red-600">Error loading donations.</div>;
-  if (isLoading) return <div className="text-center">Loading donations...</div>;
+interface DonationsResponse {
+  donations: DonationRecord[];
+  total: number;
+  stats: { totalRaised: number; completedCount: number };
+}
+
+export function DonationsList() {
+  const { data, isLoading } = useSWR<DonationsResponse>("/api/donations?limit=12", apiFetcher);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-16 rounded-lg" />
+        ))}
+      </div>
+    );
+  }
+
+  const donations = data?.donations ?? [];
+  if (donations.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
+        No contributions recorded yet.
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      {donations?.length > 0 ? (
-        <div className="grid gap-4">
-          {donations.map((donation: any) => (
-            <Card key={donation.id}>
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
-                      <DollarSign size={20} className="text-green-600" />
-                    </div>
-                    <div>
-                      <p className="font-medium">{donation.user?.name || 'Anonymous'}</p>
-                      <p className="text-sm text-gray-600">
-                        {donation.purpose || 'General Fund'}
-                      </p>
-                      <div className="flex items-center text-xs text-gray-500 mt-1">
-                        <Clock size={12} className="mr-1" />
-                        {new Date(donation.createdAt).toLocaleDateString()}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="flex items-center space-x-2">
-                      <span className="text-xl font-bold text-green-600">
-                        ${donation.amount.toLocaleString()}
-                      </span>
-                      <Badge 
-                        variant={
-                          donation.status === 'COMPLETED' ? 'default' :
-                          donation.status === 'PENDING' ? 'secondary' : 'destructive'
-                        }
-                      >
-                        {donation.status}
-                      </Badge>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+    <div className="divide-y divide-border rounded-xl border border-border bg-card">
+      {donations.map((donation) => (
+        <div
+          key={donation.id}
+          className="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center"
+        >
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-gold">
+              <HeartHandshake className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {donation.donorDisplayName}
+                {donation.graduationYear && (
+                  <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                    ’{String(donation.graduationYear).slice(-2)}
+                  </span>
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {donation.purpose} · {formatRelativeTime(donation.createdAt)}
+              </p>
+              {donation.message && (
+                <p className="mt-1 text-xs italic text-muted-foreground">“{donation.message}”</p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-3 self-end sm:self-center">
+            <Badge variant="outline" className="text-[10px]">
+              {donation.status}
+            </Badge>
+            <span className="font-serif text-lg font-medium tabular-nums text-foreground">
+              {formatCurrency(donation.amount, donation.currency)}
+            </span>
+          </div>
         </div>
-      ) : (
-        <Card>
-          <CardContent className="text-center py-8">
-            <Heart size={48} className="mx-auto text-gray-400 mb-4" />
-            <h3 className="text-lg font-medium text-gray-900 mb-2">No donations yet</h3>
-            <p className="text-gray-600">
-              Be the first to support your alma mater with a donation
-            </p>
-          </CardContent>
-        </Card>
-      )}
+      ))}
     </div>
   );
 }

@@ -1,62 +1,39 @@
 "use client";
 
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/lib/auth-context';
+import { useEffect } from "react";
+import { useRouter, usePathname } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
 
 interface RouteGuardProps {
   children: React.ReactNode;
-  requireAuth?: boolean;
-  requireRole?: 'ADMIN' | 'USER';
-  redirectTo?: string;
+  requireAdmin?: boolean;
 }
 
-export default function RouteGuard({ 
-  children, 
-  requireAuth = false, 
-  requireRole, 
-  redirectTo = '/auth/login' 
-}: RouteGuardProps) {
+export function RouteGuard({ children, requireAdmin = false }: RouteGuardProps) {
   const { user, isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
-    if (isLoading) return; // Wait for auth to load
-
-    if (requireAuth && !isAuthenticated) {
-      const currentPath = window.location.pathname;
-      router.push(`${redirectTo}?redirect=${currentPath}`);
+    if (isLoading) return;
+    if (!isAuthenticated) {
+      router.replace(`/auth/login?redirect=${encodeURIComponent(pathname)}`);
       return;
     }
-
-    if (requireRole && user && user.role !== requireRole) {
-      // Redirect based on user role
-      if (user.role === 'ADMIN') {
-        router.push('/admin');
-      } else {
-        router.push('/dashboard/alumni');
-      }
-      return;
+    if (requireAdmin && user?.role !== "ADMIN") {
+      router.replace("/dashboard");
     }
-  }, [user, isAuthenticated, isLoading, requireAuth, requireRole, redirectTo, router]);
+  }, [isLoading, isAuthenticated, requireAdmin, user?.role, router, pathname]);
 
-  // Show loading state while checking authentication
-  if (isLoading) {
+  if (isLoading || !isAuthenticated || (requireAdmin && user?.role !== "ADMIN")) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900"></div>
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
 
-  // Don't render children if auth requirements aren't met
-  if (requireAuth && !isAuthenticated) {
-    return null;
-  }
-
-  if (requireRole && user && user.role !== requireRole) {
-    return null;
-  }
-
   return <>{children}</>;
 }
+
+export default RouteGuard;

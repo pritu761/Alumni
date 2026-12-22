@@ -1,103 +1,133 @@
-import { NextResponse } from 'next/server';
-import { PrismaClient, Prisma } from '@prisma/client';
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getSession, parseSkills, requireAuth } from "@/lib/auth";
+import { createMentorshipSchema } from "@/lib/validators";
 
-const prisma = new PrismaClient();
-
-// GET: List mentorship requests
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const mentorId = searchParams.get('mentorId');
-    const menteeId = searchParams.get('menteeId');
-    const status = searchParams.get('status');
+    const view = searchParams.get("view");
 
-    const where: Prisma.MentorshipRequestWhereInput = {};
+    // Public mentors directory
+    if (view === "mentors") {
+      const mentors = await prisma.user.findMany({
+        where: { isMentor: true },
+        select: {
+          id: true,
+          name: true,
+          graduationYear: true,
+          department: true,
+          currentJobTitle: true,
+          currentCompany: true,
+          location: true,
+          bio: true,
+          skills: true,
+          isVerified: true,
+        },
+        orderBy: [{ isVerified: "desc" }, { name: "asc" }],
+      });
 
-    if (mentorId) {
-      where.mentorId = parseInt(mentorId);
+      return NextResponse.json({
+        mentors: mentors.map((m) => ({ ...m, skills: parseSkills(m.skills) })),
+      });
     }
 
-    if (menteeId) {
-      where.menteeId = parseInt(menteeId);
+    const session = await getSession(request);
+    if (!session) {
+      return NextResponse.json({ requests: [], requiresAuth: true });
     }
 
-    if (status) {
-      where.status = status as any; // TypeScript workaround for enum type
-    }
-
-    // Check if there are any mentorship requests first
-    const totalCount = await prisma.mentorshipRequest.count();
-    
-    if (totalCount === 0) {
-      return NextResponse.json([]);
-    }
-
+    const isAdmin = session.role === "ADMIN";
     const requests = await prisma.mentorshipRequest.findMany({
-      where,
+      where: isAdmin
+        ? {}
+        : {
+            OR: [{ mentorId: session.userId }, { menteeId: session.userId }],
+          },
       include: {
         mentor: {
           select: {
             id: true,
             name: true,
-            email: true
-          }
+            currentJobTitle: true,
+            currentCompany: true,
+            graduationYear: true,
+            department: true,
+          },
         },
         mentee: {
           select: {
             id: true,
             name: true,
-            email: true
-          }
-        }
+            graduationYear: true,
+            department: true,
+            accountType: true,
+          },
+        },
       },
-      orderBy: {
-        createdAt: 'desc'
-      }
+      orderBy: { createdAt: "desc" },
     });
 
-    return NextResponse.json(requests);
+    return NextResponse.json({
+      requests: requests.map((r) => ({
+        ...r,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+    });
   } catch (error) {
-    console.error('Error fetching mentorship requests:', error);
-    return NextResponse.json([]);
+    console.error("Error fetching mentorship data:", error);
+    return NextResponse.json({ error: "Failed to load mentorship data" }, { status: 500 });
   }
 }
 
-// POST: Create a mentorship request
 export async function POST(request: Request) {
+  const auth = await requireAuth(request);
+  if ("response" in auth) return auth.response;
+
   try {
-    const { mentorId, menteeId, subject, message } = await request.json();
+    const body = await request.json().catch(() => null);
+    const parsed = createMentorshipSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid mentorship request" },
+        { status: 400 }
+      );
+    }
+
+    const data = parsed.data;
+    if (data.mentorId === auth.session.userId) {
+      return NextResponse.json({ error: "You cannot request mentorship from yourself" }, { status: 400 });
+    }
+
+    const mentor = await prisma.user.findUnique({
+      where: { id: data.mentorId },
+      select: { id: true, name: true, isMentor: true },
+    });
+    if (!mentor) {
+      return NextResponse.json({ error: "Selected mentor was not found" }, { status: 404 });
+    }
 
     const mentorshipRequest = await prisma.mentorshipRequest.create({
       data: {
-        mentorId,
-        menteeId,
-        subject,
-        message
+        mentorId: mentor.id,
+        menteeId: auth.session.userId,
+        subject: data.subject,
+        message: data.message,
+        area: data.area || null,
+        goals: data.goals || null,
+        timeline: data.timeline || null,
+        status: "PENDING",
       },
       include: {
-        mentor: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        },
-        mentee: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      }
+        mentor: { select: { id: true, name: true, currentJobTitle: true, currentCompany: true } },
+        mentee: { select: { id: true, name: true, graduationYear: true, department: true } },
+      },
     });
 
-    return NextResponse.json(mentorshipRequest);
+    return NextResponse.json(mentorshipRequest, { status: 201 });
   } catch (error) {
-    console.error('Error creating mentorship request:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    console.error("Error creating mentorship request:", error);
+    return NextResponse.json({ error: "Failed to send mentorship request" }, { status: 500 });
   }
 }

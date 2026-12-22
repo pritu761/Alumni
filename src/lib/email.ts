@@ -1,184 +1,141 @@
-import nodemailer from 'nodemailer';
+import nodemailer from "nodemailer";
 
-// Email templates
-const emailTemplates = {
-  'donation-confirmation': {
-    subject: 'Thank you for your donation!',
-    html: (data: any) => `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center;">
-          <h1 style="margin: 0; font-size: 28px;">Thank You for Your Donation!</h1>
-        </div>
-        <div style="padding: 30px; background-color: #f8f9fa;">
-          <p style="font-size: 18px; color: #333; margin-bottom: 20px;">Dear ${data.donorName},</p>
-          
-          <p style="color: #666; line-height: 1.6;">
-            We are deeply grateful for your generous donation of <strong>₹${data.amount}</strong> 
-            towards <strong>${data.cause}</strong>. Your contribution will make a significant 
-            impact on our alumni community and future students.
-          </p>
-          
-          <div style="background: white; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #667eea;">
-            <h3 style="margin: 0 0 15px 0; color: #333;">Donation Details</h3>
-            <p style="margin: 5px 0; color: #666;"><strong>Amount:</strong> ₹${data.amount}</p>
-            <p style="margin: 5px 0; color: #666;"><strong>Cause:</strong> ${data.cause}</p>
-            <p style="margin: 5px 0; color: #666;"><strong>Transaction ID:</strong> ${data.transactionId}</p>
-            <p style="margin: 5px 0; color: #666;"><strong>Date:</strong> ${data.date}</p>
-          </div>
-          
-          <p style="color: #666; line-height: 1.6;">
-            Your donation is tax-deductible under Section 80G of the Income Tax Act. 
-            This email serves as your official receipt.
-          </p>
-          
-          <div style="text-align: center; margin: 30px 0;">
-            <a href="${process.env.NEXT_PUBLIC_APP_URL}/donations" 
-               style="background: #667eea; color: white; padding: 12px 30px; text-decoration: none; border-radius: 6px; display: inline-block;">
-              View Your Donations
-            </a>
-          </div>
-        </div>
-        <div style="background: #333; color: #999; padding: 20px; text-align: center; font-size: 14px;">
-          <p style="margin: 0;">Alumni Network | Thank you for being part of our community</p>
-        </div>
-      </div>
-    `,
-  },
-  'event-reminder': {
-    subject: 'Event Reminder',
-    html: (data: any) => `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <div style="background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%); color: white; padding: 30px; text-align: center;">
-          <h1 style="margin: 0; font-size: 28px;">Event Reminder</h1>
-        </div>
-        <div style="padding: 30px; background-color: #f8f9fa;">
-          <p style="font-size: 18px; color: #333; margin-bottom: 20px;">Dear ${data.attendeeName},</p>
-          
-          <p style="color: #666; line-height: 1.6;">
-            This is a friendly reminder about the upcoming event you've registered for:
-          </p>
-          
-          <div style="background: white; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #ff6b6b;">
-            <h3 style="margin: 0 0 15px 0; color: #333;">${data.eventTitle}</h3>
-            <p style="margin: 5px 0; color: #666;"><strong>Date:</strong> ${data.eventDate}</p>
-            <p style="margin: 5px 0; color: #666;"><strong>Time:</strong> ${data.eventTime}</p>
-            <p style="margin: 5px 0; color: #666;"><strong>Location:</strong> ${data.location}</p>
-          </div>
-          
-          <p style="color: #666; line-height: 1.6;">
-            ${data.description}
-          </p>
-          
-          <div style="text-align: center; margin: 30px 0;">
-            <a href="${process.env.NEXT_PUBLIC_APP_URL}/events/${data.eventId}" 
-               style="background: #ff6b6b; color: white; padding: 12px 30px; text-decoration: none; border-radius: 6px; display: inline-block;">
-              View Event Details
-            </a>
-          </div>
-        </div>
-      </div>
-    `,
-  },
-  'welcome': {
-    subject: 'Welcome to the Alumni Network!',
-    html: (data: any) => `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <div style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; padding: 30px; text-align: center;">
-          <h1 style="margin: 0; font-size: 28px;">Welcome to Our Alumni Network!</h1>
-        </div>
-        <div style="padding: 30px; background-color: #f8f9fa;">
-          <p style="font-size: 18px; color: #333; margin-bottom: 20px;">Dear ${data.name},</p>
-          
-          <p style="color: #666; line-height: 1.6;">
-            Welcome to our vibrant alumni community! We're excited to have you join our network 
-            of accomplished graduates who are making a difference in the world.
-          </p>
-          
-          <div style="background: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <h3 style="margin: 0 0 15px 0; color: #333;">What you can do now:</h3>
-            <ul style="color: #666; line-height: 1.8; padding-left: 20px;">
-              <li>Connect with fellow alumni in your field</li>
-              <li>Attend exclusive alumni events</li>
-              <li>Participate in mentorship programs</li>
-              <li>Support current students through donations</li>
-              <li>Share your achievements and updates</li>
-            </ul>
-          </div>
-          
-          <div style="text-align: center; margin: 30px 0;">
-            <a href="${process.env.NEXT_PUBLIC_APP_URL}/alumni" 
-               style="background: #4facfe; color: white; padding: 12px 30px; text-decoration: none; border-radius: 6px; display: inline-block;">
-              Explore Alumni Directory
-            </a>
-          </div>
-        </div>
-      </div>
-    `,
-  },
-};
-
-// Create transporter
-const createTransporter = () => {
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.SMTP_PORT || '587'),
-    secure: false, // true for 465, false for other ports
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
-};
-
-interface EmailOptions {
-  to: string;
-  subject?: string;
-  template: keyof typeof emailTemplates;
-  data: Record<string, any>;
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-export const sendEmail = async ({ to, subject, template, data }: EmailOptions) => {
-  try {
-    const transporter = createTransporter();
-    const templateConfig = emailTemplates[template];
-    
-    const mailOptions = {
-      from: `"Alumni Network" <${process.env.SMTP_USER}>`,
-      to,
-      subject: subject || templateConfig.subject,
-      html: templateConfig.html(data),
-    };
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-    const result = await transporter.sendMail(mailOptions);
-    console.log('Email sent successfully:', result.messageId);
-    return result;
-  } catch (error) {
-    console.error('Error sending email:', error);
-    throw error;
+const emailTemplates = {
+  "donation-confirmation": {
+    subject: "Thank you for supporting the Alumni Network",
+    html: (data: Record<string, unknown>) => `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; color: #1c2434;">
+        <div style="background: #1b2a4a; color: #ffffff; padding: 32px; text-align: left;">
+          <p style="margin: 0 0 8px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #c7a26b;">Alumni Network</p>
+          <h1 style="margin: 0; font-size: 26px; font-weight: 600;">Thank you for your gift</h1>
+        </div>
+        <div style="padding: 32px; background: #faf9f6; border: 1px solid #e6e2d8; border-top: none;">
+          <p style="font-size: 16px; margin: 0 0 16px;">Dear ${escapeHtml(data.donorName || "Supporter")},</p>
+          <p style="color: #4a5568; line-height: 1.6; margin: 0 0 24px;">
+            We are deeply grateful for your contribution of <strong>$${escapeHtml(data.amount)}</strong>
+            toward <strong>${escapeHtml(data.cause || "General Support")}</strong>.
+          </p>
+          <div style="background: #ffffff; padding: 20px; border: 1px solid #e6e2d8; border-left: 3px solid #b5894b; margin-bottom: 24px;">
+            <p style="margin: 4px 0; font-size: 14px;"><strong>Amount:</strong> $${escapeHtml(data.amount)} ${escapeHtml(data.currency || "USD")}</p>
+            <p style="margin: 4px 0; font-size: 14px;"><strong>Designation:</strong> ${escapeHtml(data.cause || "General Support")}</p>
+            <p style="margin: 4px 0; font-size: 14px;"><strong>Reference:</strong> ${escapeHtml(data.transactionId)}</p>
+            <p style="margin: 4px 0; font-size: 14px;"><strong>Date:</strong> ${escapeHtml(data.date)}</p>
+          </div>
+          <a href="${escapeHtml(APP_URL)}/donations" style="display: inline-block; background: #1b2a4a; color: #ffffff; padding: 12px 24px; text-decoration: none; font-size: 14px; font-weight: 500;">
+            View Giving History
+          </a>
+        </div>
+      </div>
+    `,
+  },
+  "event-reminder": {
+    subject: "Event Reminder — Alumni Network",
+    html: (data: Record<string, unknown>) => `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; color: #1c2434;">
+        <div style="background: #1b2a4a; color: #ffffff; padding: 32px;">
+          <p style="margin: 0 0 8px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #c7a26b;">Upcoming Event</p>
+          <h1 style="margin: 0; font-size: 26px; font-weight: 600;">${escapeHtml(data.eventTitle)}</h1>
+        </div>
+        <div style="padding: 32px; background: #faf9f6; border: 1px solid #e6e2d8; border-top: none;">
+          <p style="font-size: 16px; margin: 0 0 16px;">Dear ${escapeHtml(data.attendeeName || "Member")},</p>
+          <p style="color: #4a5568; line-height: 1.6;">Here is a reminder for your upcoming registered event:</p>
+          <div style="background: #ffffff; padding: 20px; border: 1px solid #e6e2d8; margin: 20px 0;">
+            <p style="margin: 4px 0; font-size: 14px;"><strong>Date:</strong> ${escapeHtml(data.eventDate)}</p>
+            <p style="margin: 4px 0; font-size: 14px;"><strong>Time:</strong> ${escapeHtml(data.eventTime)}</p>
+            <p style="margin: 4px 0; font-size: 14px;"><strong>Location:</strong> ${escapeHtml(data.location)}</p>
+          </div>
+          <p style="color: #4a5568; line-height: 1.6;">${escapeHtml(data.description || "")}</p>
+          <a href="${escapeHtml(APP_URL)}/events/${escapeHtml(data.eventId)}" style="display: inline-block; margin-top: 16px; background: #1b2a4a; color: #ffffff; padding: 12px 24px; text-decoration: none; font-size: 14px; font-weight: 500;">
+            View Event Details
+          </a>
+        </div>
+      </div>
+    `,
+  },
+  welcome: {
+    subject: "Welcome to the Alumni Network",
+    html: (data: Record<string, unknown>) => `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; color: #1c2434;">
+        <div style="background: #1b2a4a; color: #ffffff; padding: 32px;">
+          <p style="margin: 0 0 8px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #c7a26b;">Alumni Network</p>
+          <h1 style="margin: 0; font-size: 26px; font-weight: 600;">Welcome home, ${escapeHtml(data.name || "Graduate")}</h1>
+        </div>
+        <div style="padding: 32px; background: #faf9f6; border: 1px solid #e6e2d8; border-top: none;">
+          <p style="color: #4a5568; line-height: 1.6;">
+            Your account is active. Explore the directory, RSVP for upcoming gatherings, discover roles posted by alumni, and connect with mentors across generations.
+          </p>
+          <a href="${escapeHtml(APP_URL)}/alumni" style="display: inline-block; margin-top: 16px; background: #1b2a4a; color: #ffffff; padding: 12px 24px; text-decoration: none; font-size: 14px; font-weight: 500;">
+            Explore Directory
+          </a>
+        </div>
+      </div>
+    `,
+  },
+} as const;
+
+export type EmailTemplateKey = keyof typeof emailTemplates;
+
+function getTransporter() {
+  if (!process.env.EMAIL_HOST || !process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    return null;
   }
-};
-
-// Email notification functions
-export const sendDonationConfirmation = async (donorEmail: string, donationData: any) => {
-  return sendEmail({
-    to: donorEmail,
-    template: 'donation-confirmation',
-    data: donationData,
+  return nodemailer.createTransport({
+    host: process.env.EMAIL_HOST,
+    port: Number(process.env.EMAIL_PORT || 587),
+    secure: Number(process.env.EMAIL_PORT) === 465,
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
   });
-};
+}
 
-export const sendEventReminder = async (attendeeEmail: string, eventData: any) => {
-  return sendEmail({
-    to: attendeeEmail,
-    template: 'event-reminder',
-    data: eventData,
-  });
-};
+export async function sendEmail({
+  to,
+  subject,
+  template,
+  data = {},
+}: {
+  to: string;
+  subject?: string;
+  template: EmailTemplateKey;
+  data?: Record<string, unknown>;
+}) {
+  const tmpl = emailTemplates[template];
+  if (!tmpl) {
+    throw new Error(`Unknown email template: ${template}`);
+  }
 
-export const sendWelcomeEmail = async (userEmail: string, userData: any) => {
-  return sendEmail({
-    to: userEmail,
-    template: 'welcome',
-    data: userData,
+  const transporter = getTransporter();
+  if (!transporter) {
+    return { messageId: `dev-${Date.now()}`, simulated: true };
+  }
+
+  const info = await transporter.sendMail({
+    from: process.env.EMAIL_FROM || "noreply@alumninetwork.edu",
+    to,
+    subject: subject || tmpl.subject,
+    html: tmpl.html(data),
   });
-};
+
+  return { messageId: info.messageId, simulated: false };
+}
+
+export async function sendWelcomeEmail(to: string, data: Record<string, unknown>) {
+  return sendEmail({ to, template: "welcome", data });
+}
+
+export async function sendEventReminder(to: string, data: Record<string, unknown>) {
+  return sendEmail({ to, template: "event-reminder", data });
+}

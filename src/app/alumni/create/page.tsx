@@ -1,510 +1,310 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { toast } from "sonner";
+import { ArrowLeft, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { toast } from "sonner";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PageHeader } from "@/components/PageHeader";
+import { RouteGuard } from "@/components/RouteGuard";
 import { useAuth } from "@/lib/auth-context";
-import { User, Briefcase, GraduationCap, MapPin, Heart, Award } from "lucide-react";
-import { motion } from "framer-motion";
 
-export default function CreateAlumniPage() {
+function ProfileEditorForm() {
+  const { user, refreshUser } = useAuth();
   const router = useRouter();
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
-  const [currentStep, setCurrentStep] = useState(1);
-  const [formData, setFormData] = useState({
+  const [saving, setSaving] = useState(false);
+
+  const [form, setForm] = useState({
     name: "",
-    email: "",
-    phone: "",
-    graduationYear: new Date().getFullYear(),
-    degree: "",
+    accountType: "ALUMNI" as "ALUMNI" | "STUDENT" | "RECRUITER",
+    graduationYear: "",
     department: "",
-    currentJob: "",
-    company: "",
+    currentJobTitle: "",
+    currentCompany: "",
     location: "",
-    linkedin: "",
     bio: "",
     skills: "",
-    interests: ""
+    linkedIn: "",
+    github: "",
+    website: "",
+    isMentor: false,
   });
 
-  const steps = [
-    { id: 1, title: "Personal Info", icon: User, description: "Basic information about you" },
-    { id: 2, title: "Education", icon: GraduationCap, description: "Your academic background" },
-    { id: 3, title: "Professional", icon: Briefcase, description: "Career and work experience" },
-    { id: 4, title: "Additional", icon: Heart, description: "Skills, interests, and more" }
-  ];
-
-  // Show loading while authentication state is being determined
-  if (authLoading) {
-    return (
-      <div className="container mx-auto py-8 px-4">
-        <div className="max-w-2xl mx-auto text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto"></div>
-          <p className="mt-2 text-gray-600">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Redirect if not authenticated after loading is complete
-  if (!authLoading && !isAuthenticated) {
-    router.push('/auth/login?redirect=/alumni/create');
-    return null;
-  }
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
+  useEffect(() => {
+    if (!user) return;
+    setForm({
+      name: user.name || "",
+      accountType: user.accountType || "ALUMNI",
+      graduationYear: user.graduationYear ? String(user.graduationYear) : "",
+      department: user.department || "",
+      currentJobTitle: user.currentJobTitle || "",
+      currentCompany: user.currentCompany || "",
+      location: user.location || "",
+      bio: user.bio || "",
+      skills: user.skills?.join(", ") || "",
+      linkedIn: user.linkedIn || "",
+      github: user.github || "",
+      website: user.website || "",
+      isMentor: Boolean(user.isMentor),
     });
-  };
+  }, [user]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-
+    setSaving(true);
     try {
-      const submitData = {
-        ...formData,
-        userId: user?.id, // Use authenticated user's ID
-        skills: formData.skills.split(',').map(s => s.trim()).filter(s => s),
-        interests: formData.interests.split(',').map(s => s.trim()).filter(s => s)
-      };
-
-      // Get token from cookie
-      const getCookie = (name: string) => {
-        const value = `; ${document.cookie}`;
-        const parts = value.split(`; ${name}=`);
-        if (parts.length === 2) return parts.pop()?.split(';').shift();
-        return null;
-      };
-
-      const token = getCookie('auth-token');
-      
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const response = await fetch('/api/alumni', {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: JSON.stringify(submitData),
+      const response = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: form.name,
+          accountType: form.accountType,
+          graduationYear: form.graduationYear ? Number.parseInt(form.graduationYear, 10) : null,
+          department: form.department,
+          currentJobTitle: form.currentJobTitle,
+          currentCompany: form.currentCompany,
+          location: form.location,
+          bio: form.bio,
+          skills: form.skills,
+          linkedIn: form.linkedIn,
+          github: form.github,
+          website: form.website,
+          isMentor: form.isMentor,
+        }),
       });
-
-      if (response.ok) {
-        toast.success("Alumni profile created successfully!");
-        router.push('/alumni');
-      } else {
-        const error = await response.json();
-        toast.error(error.error || "Failed to create alumni profile");
+      const data = await response.json();
+      if (!response.ok) {
+        toast.error(data.error || "Failed to update profile");
+        return;
       }
-    } catch (error) {
-      toast.error("An error occurred. Please try again.");
+      await refreshUser();
+      toast.success("Your profile has been updated");
+      router.push("/alumni");
+    } catch {
+      toast.error("Unable to save changes right now");
     } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const nextStep = () => {
-    if (currentStep < 4) {
-      setCurrentStep(currentStep + 1);
-    }
-  };
-
-  const prevStep = () => {
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
-
-  const isStepValid = () => {
-    switch (currentStep) {
-      case 1:
-        return formData.name && formData.email;
-      case 2:
-        return formData.graduationYear;
-      case 3:
-        return true; // Professional info is optional
-      case 4:
-        return true; // Additional info is optional
-      default:
-        return false;
-    }
-  };
-
-  const renderStepContent = () => {
-    switch (currentStep) {
-      case 1:
-        return (
-          <div className="space-y-6">
-            <div className="text-center mb-6">
-              <User className="mx-auto h-12 w-12 text-blue-600 mb-3" />
-              <h3 className="text-lg font-semibold">Personal Information</h3>
-              <p className="text-gray-600">Tell us about yourself</p>
-            </div>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="name" className="flex items-center gap-2">
-                  <User size={16} />
-                  Full Name *
-                </Label>
-                <Input
-                  id="name"
-                  name="name"
-                  type="text"
-                  value={formData.name}
-                  onChange={handleChange}
-                  placeholder="Enter your full name"
-                  className="h-12"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="email" className="flex items-center gap-2">
-                  <MapPin size={16} />
-                  Email Address *
-                </Label>
-                <Input
-                  id="email"
-                  name="email"
-                  type="email"
-                  value={formData.email}
-                  onChange={handleChange}
-                  placeholder="your.email@example.com"
-                  className="h-12"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone" className="flex items-center gap-2">
-                  <MapPin size={16} />
-                  Phone Number
-                </Label>
-                <Input
-                  id="phone"
-                  name="phone"
-                  type="tel"
-                  value={formData.phone}
-                  onChange={handleChange}
-                  placeholder="+1 (555) 123-4567"
-                  className="h-12"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="location" className="flex items-center gap-2">
-                  <MapPin size={16} />
-                  Current Location
-                </Label>
-                <Input
-                  id="location"
-                  name="location"
-                  type="text"
-                  value={formData.location}
-                  onChange={handleChange}
-                  placeholder="City, State/Country"
-                  className="h-12"
-                />
-              </div>
-            </div>
-          </div>
-        );
-      case 2:
-        return (
-          <div className="space-y-6">
-            <div className="text-center mb-6">
-              <GraduationCap className="mx-auto h-12 w-12 text-green-600 mb-3" />
-              <h3 className="text-lg font-semibold">Education Background</h3>
-              <p className="text-gray-600">Your academic journey</p>
-            </div>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="graduationYear" className="flex items-center gap-2">
-                  <Award size={16} />
-                  Graduation Year *
-                </Label>
-                <Input
-                  id="graduationYear"
-                  name="graduationYear"
-                  type="number"
-                  value={formData.graduationYear}
-                  onChange={handleChange}
-                  placeholder="2020"
-                  className="h-12"
-                  min="1950"
-                  max="2030"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="degree" className="flex items-center gap-2">
-                  <GraduationCap size={16} />
-                  Degree/Program
-                </Label>
-                <Input
-                  id="degree"
-                  name="degree"
-                  type="text"
-                  value={formData.degree}
-                  onChange={handleChange}
-                  placeholder="Bachelor of Science, Master's, PhD, etc."
-                  className="h-12"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="department" className="flex items-center gap-2">
-                  <GraduationCap size={16} />
-                  Department/Major
-                </Label>
-                <Input
-                  id="department"
-                  name="department"
-                  type="text"
-                  value={formData.department}
-                  onChange={handleChange}
-                  placeholder="Computer Science, Business, Engineering, etc."
-                  className="h-12"
-                />
-              </div>
-            </div>
-          </div>
-        );
-      case 3:
-        return (
-          <div className="space-y-6">
-            <div className="text-center mb-6">
-              <Briefcase className="mx-auto h-12 w-12 text-purple-600 mb-3" />
-              <h3 className="text-lg font-semibold">Professional Experience</h3>
-              <p className="text-gray-600">Your career journey</p>
-            </div>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="currentJob" className="flex items-center gap-2">
-                  <Briefcase size={16} />
-                  Current Job Title
-                </Label>
-                <Input
-                  id="currentJob"
-                  name="currentJob"
-                  type="text"
-                  value={formData.currentJob}
-                  onChange={handleChange}
-                  placeholder="Senior Software Engineer, Marketing Manager, etc."
-                  className="h-12"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="company" className="flex items-center gap-2">
-                  <Briefcase size={16} />
-                  Current Company
-                </Label>
-                <Input
-                  id="company"
-                  name="company"
-                  type="text"
-                  value={formData.company}
-                  onChange={handleChange}
-                  placeholder="Google, Microsoft, Startup Inc., etc."
-                  className="h-12"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="linkedin" className="flex items-center gap-2">
-                  <MapPin size={16} />
-                  LinkedIn Profile (Optional)
-                </Label>
-                <Input
-                  id="linkedin"
-                  name="linkedin"
-                  type="url"
-                  value={formData.linkedin}
-                  onChange={handleChange}
-                  placeholder="https://linkedin.com/in/your-profile"
-                  className="h-12"
-                />
-              </div>
-            </div>
-          </div>
-        );
-      case 4:
-        return (
-          <div className="space-y-6">
-            <div className="text-center mb-6">
-              <Heart className="mx-auto h-12 w-12 text-red-600 mb-3" />
-              <h3 className="text-lg font-semibold">Additional Information</h3>
-              <p className="text-gray-600">Skills, interests, and more about you</p>
-            </div>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="bio" className="flex items-center gap-2">
-                  <User size={16} />
-                  Professional Bio
-                </Label>
-                <textarea
-                  id="bio"
-                  name="bio"
-                  value={formData.bio}
-                  onChange={handleChange}
-                  placeholder="Share your professional story, achievements, and what drives you..."
-                  rows={4}
-                  className="flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="skills" className="flex items-center gap-2">
-                  <Award size={16} />
-                  Skills & Expertise
-                </Label>
-                <Input
-                  id="skills"
-                  name="skills"
-                  type="text"
-                  value={formData.skills}
-                  onChange={handleChange}
-                  placeholder="JavaScript, Project Management, Data Analysis, etc."
-                  className="h-12"
-                />
-                <p className="text-xs text-gray-500">Separate multiple skills with commas</p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="interests" className="flex items-center gap-2">
-                  <Heart size={16} />
-                  Interests & Hobbies
-                </Label>
-                <Input
-                  id="interests"
-                  name="interests"
-                  type="text"
-                  value={formData.interests}
-                  onChange={handleChange}
-                  placeholder="Mentoring, Photography, Travel, Volunteering, etc."
-                  className="h-12"
-                />
-                <p className="text-xs text-gray-500">Separate multiple interests with commas</p>
-              </div>
-            </div>
-          </div>
-        );
-      default:
-        return null;
+      setSaving(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#FCFCF9]">
-      <div className="relative overflow-hidden border-b bg-white">
-        <motion.div animate={{ x: [0, 6, 0] }} transition={{ duration: 5, repeat: Infinity }} className="absolute -top-8 right-10 h-32 w-32 rounded-full bg-violet-100 blur-2xl hidden sm:block" />
-        <div className="max-w-4xl mx-auto px-4 py-6">
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-center">
-            <span className="inline-flex items-center gap-2 rounded-full bg-zinc-900 text-white px-3 py-1 text-xs font-medium"><User className="w-3 h-3" /> Wizard morphs</span>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight">Join our network</h1>
-            <p className="text-sm text-zinc-600">Steps animate with spring — distinct for alumni creation.</p>
-          </motion.div>
-        </div>
-      </div>
-      <div className="max-w-4xl mx-auto py-8 px-4">
+    <div className="min-h-screen bg-background">
+      <PageHeader
+        eyebrow="Profile"
+        title="Update your directory profile"
+        description="Keep your career details, skills, and mentorship availability current for fellow members."
+        action={
+          <Button variant="outline" asChild className="gap-2">
+            <Link href="/alumni">
+              <ArrowLeft className="h-4 w-4" /> Back to directory
+            </Link>
+          </Button>
+        }
+      />
 
-        {/* Progress Steps */}
-        <div className="mb-8">
-          <div className="flex items-center justify-center space-x-4 mb-4">
-            {steps.map((step, index) => (
-              <div key={step.id} className="flex items-center">
-                <div className={`flex items-center justify-center w-12 h-12 rounded-full border-2 transition-colors
-                  ${currentStep >= step.id 
-                    ? 'bg-blue-600 border-blue-600 text-white' 
-                    : 'bg-white border-gray-300 text-gray-400'}`}>
-                  <step.icon size={20} />
-                </div>
-                {index < steps.length - 1 && (
-                  <div className={`w-16 h-0.5 mx-2 transition-colors
-                    ${currentStep > step.id ? 'bg-blue-600' : 'bg-gray-300'}`} />
-                )}
+      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-serif text-xl font-medium">Basic information</CardTitle>
+              <CardDescription>Displayed on your public member card in the directory.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="name">Full name</Label>
+                <Input
+                  id="name"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                />
               </div>
-            ))}
-          </div>
-          <div className="text-center">
-            <Badge variant="outline" className="px-4 py-2">
-              Step {currentStep} of {steps.length}: {steps[currentStep - 1]?.title}
-            </Badge>
-          </div>
-        </div>
 
-        {/* Form Card — distinct lift */}
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
-        <Card className="max-w-2xl mx-auto shadow-xl border-0 rounded-2xl overflow-hidden">
-          <CardHeader className="bg-zinc-900 text-white">
-            <div className="text-center">
-              <CardTitle className="text-2xl">{steps[currentStep - 1]?.title}</CardTitle>
-              <CardDescription className="text-blue-100">
-                {steps[currentStep - 1]?.description}
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent className="p-8">
-            <form onSubmit={handleSubmit}>
-              {renderStepContent()}
-              
-              {/* Navigation Buttons */}
-              <div className="flex justify-between mt-8 pt-6 border-t">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={prevStep}
-                  disabled={currentStep === 1}
-                  className="px-6"
+              <div className="space-y-1.5">
+                <Label htmlFor="accountType">Role in community</Label>
+                <Select
+                  value={form.accountType}
+                  onValueChange={(value) =>
+                    setForm({ ...form, accountType: value as "ALUMNI" | "STUDENT" | "RECRUITER" })
+                  }
                 >
-                  Previous
-                </Button>
-                
-                <div className="flex space-x-3">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => router.push('/alumni')}
-                  >
-                    Cancel
-                  </Button>
-                  
-                  {currentStep < 4 ? (
-                    <Button
-                      type="button"
-                      onClick={nextStep}
-                      disabled={!isStepValid()}
-                      className="px-6 bg-blue-600 hover:bg-blue-700"
-                    >
-                      Next Step
-                    </Button>
-                  ) : (
-                    <Button
-                      type="submit"
-                      disabled={isLoading}
-                      className="px-6 bg-green-600 hover:bg-green-700"
-                    >
-                      {isLoading ? "Creating Profile..." : "Create Profile"}
-                    </Button>
-                  )}
+                  <SelectTrigger id="accountType">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALUMNI">Alumni</SelectItem>
+                    <SelectItem value="STUDENT">Student</SelectItem>
+                    <SelectItem value="RECRUITER">Recruiter / Partner</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="graduationYear">Graduation year</Label>
+                <Input
+                  id="graduationYear"
+                  type="number"
+                  min={1950}
+                  max={2035}
+                  placeholder="e.g. 2019"
+                  value={form.graduationYear}
+                  onChange={(e) => setForm({ ...form, graduationYear: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="department">Department / Major</Label>
+                <Input
+                  id="department"
+                  placeholder="e.g. Computer Science"
+                  value={form.department}
+                  onChange={(e) => setForm({ ...form, department: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="location">Location</Label>
+                <Input
+                  id="location"
+                  placeholder="e.g. Boston, MA"
+                  value={form.location}
+                  onChange={(e) => setForm({ ...form, location: e.target.value })}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-serif text-xl font-medium">Career & mentorship</CardTitle>
+              <CardDescription>Help peers and students understand what you work on.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="currentJobTitle">Current title</Label>
+                  <Input
+                    id="currentJobTitle"
+                    placeholder="e.g. Senior Product Manager"
+                    value={form.currentJobTitle}
+                    onChange={(e) => setForm({ ...form, currentJobTitle: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="currentCompany">Company or organization</Label>
+                  <Input
+                    id="currentCompany"
+                    placeholder="e.g. Stripe"
+                    value={form.currentCompany}
+                    onChange={(e) => setForm({ ...form, currentCompany: e.target.value })}
+                  />
                 </div>
               </div>
-            </form>
-          </CardContent>
-        </Card>
-        </motion.div>
 
-        {/* Footer */}
-        <div className="text-center mt-8 text-gray-500">
-          <p>Need help? Contact our alumni office at support@university.edu</p>
-        </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="bio">Short bio</Label>
+                <Textarea
+                  id="bio"
+                  rows={4}
+                  placeholder="Share a brief overview of your background and interests..."
+                  value={form.bio}
+                  onChange={(e) => setForm({ ...form, bio: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="skills">Skills (comma-separated)</Label>
+                <Input
+                  id="skills"
+                  placeholder="TypeScript, Product Strategy, Data Science"
+                  value={form.skills}
+                  onChange={(e) => setForm({ ...form, skills: e.target.value })}
+                />
+              </div>
+
+              <div className="flex items-start gap-3 rounded-lg border border-border bg-surface/60 p-4">
+                <Checkbox
+                  id="isMentor"
+                  checked={form.isMentor}
+                  onCheckedChange={(checked) => setForm({ ...form, isMentor: checked === true })}
+                />
+                <div className="space-y-0.5">
+                  <Label htmlFor="isMentor" className="cursor-pointer font-medium">
+                    Available as a mentor
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    List yourself in the mentorship directory so students and fellow alumni can request guidance.
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-serif text-xl font-medium">External links</CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="linkedIn">LinkedIn URL</Label>
+                <Input
+                  id="linkedIn"
+                  type="url"
+                  placeholder="https://linkedin.com/in/..."
+                  value={form.linkedIn}
+                  onChange={(e) => setForm({ ...form, linkedIn: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="github">GitHub URL</Label>
+                <Input
+                  id="github"
+                  type="url"
+                  placeholder="https://github.com/..."
+                  value={form.github}
+                  onChange={(e) => setForm({ ...form, github: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="website">Website</Label>
+                <Input
+                  id="website"
+                  type="url"
+                  placeholder="https://..."
+                  value={form.website}
+                  onChange={(e) => setForm({ ...form, website: e.target.value })}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="flex justify-end gap-3">
+            <Button type="button" variant="outline" asChild>
+              <Link href="/alumni">Cancel</Link>
+            </Button>
+            <Button type="submit" disabled={saving} className="gap-2">
+              <Save className="h-4 w-4" />
+              {saving ? "Saving..." : "Save profile"}
+            </Button>
+          </div>
+        </form>
       </div>
     </div>
+  );
+}
+
+export default function AlumniCreatePage() {
+  return (
+    <RouteGuard>
+      <ProfileEditorForm />
+    </RouteGuard>
   );
 }

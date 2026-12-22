@@ -1,57 +1,42 @@
-// JWT verification using Web Crypto API (Edge Runtime compatible)
-export async function verifyJWT(token: string, secret?: string): Promise<any> {
-  try {
-    const jwtSecret = secret || process.env.JWT_SECRET || 'Hello World';
-    
-    // Split the JWT token
-    const [headerB64, payloadB64, signatureB64] = token.split('.');
-    
-    if (!headerB64 || !payloadB64 || !signatureB64) {
-      throw new Error('Invalid JWT format');
-    }
+import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 
-    // Decode the payload
-    const payload = JSON.parse(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')));
-    
-    // Check expiration
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
-      throw new Error('Token expired');
-    }
+export interface SessionPayload extends JWTPayload {
+  userId: number;
+  email: string;
+  name: string;
+  role: "ADMIN" | "USER";
+  accountType: "ALUMNI" | "STUDENT" | "RECRUITER";
+}
 
-    // Create the signing input
-    const signingInput = `${headerB64}.${payloadB64}`;
-    
-    // Convert secret to Uint8Array
-    const encoder = new TextEncoder();
-    const secretBytes = encoder.encode(jwtSecret);
-    
-    // Import the secret as a CryptoKey
-    const key = await crypto.subtle.importKey(
-      'raw',
-      secretBytes,
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign', 'verify']
-    );
-    
-    // Create expected signature
-    const signingInputBytes = encoder.encode(signingInput);
-    const expectedSignatureBuffer = await crypto.subtle.sign('HMAC', key, signingInputBytes);
-    const expectedSignature = btoa(String.fromCharCode(...new Uint8Array(expectedSignatureBuffer)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=/g, '');
-    
-    // Compare signatures
-    const providedSignature = signatureB64;
-    
-    if (expectedSignature !== providedSignature) {
-      throw new Error('Invalid signature');
-    }
-    
-    return payload;
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    throw new Error(`JWT verification failed: ${errorMessage}`);
+export const AUTH_COOKIE_NAME = "auth-token";
+export const AUTH_COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
+
+function getSecretKey(): Uint8Array {
+  const secret = process.env.JWT_SECRET;
+  if (secret && secret.length >= 16) {
+    return new TextEncoder().encode(secret);
   }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("JWT_SECRET environment variable must be set (minimum 16 characters) in production.");
+  }
+  // Ephemeral-safe development fallback only when JWT_SECRET is not configured locally.
+  return new TextEncoder().encode("alumni-network-local-dev-secret-change-in-prod");
+}
+
+export async function signSessionToken(payload: Omit<SessionPayload, keyof JWTPayload>): Promise<string> {
+  return new SignJWT(payload)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${AUTH_COOKIE_MAX_AGE}s`)
+    .sign(getSecretKey());
+}
+
+export async function verifyJWT(token: string): Promise<SessionPayload> {
+  const { payload } = await jwtVerify(token, getSecretKey(), {
+    algorithms: ["HS256"],
+  });
+  if (typeof payload.userId !== "number" || typeof payload.email !== "string") {
+    throw new Error("Invalid session payload");
+  }
+  return payload as SessionPayload;
 }
